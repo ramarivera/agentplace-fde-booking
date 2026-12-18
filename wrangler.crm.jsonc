@@ -1,0 +1,14 @@
+{
+  "name": "formlab-mock-crm",
+  "main": "apps/mock-crm/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "TENANT_ID": "formlab" },
+  "secrets": { "required": [] },
+  "durable_objects": {
+    "bindings": [{ "name": "CRM", "class_name": "MockCRM" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MockCRM"] }]
+}

@@ -1,23 +1,11 @@
-import { Miniflare, convertV4MiniflareOptions } from "miniflare"
+import { Miniflare } from "miniflare"
+import { workers } from "./workers.ts"
 import { chromium } from "playwright"
-import { resolve } from "node:path"
 import { strict as assert } from "node:assert"
 import { controlClient } from "../packages/rpc/client.ts"
 import { services } from "../packages/domain/index.ts"
 const mf = new Miniflare(
-  convertV4MiniflareOptions({
-    name: "gateway",
-    modules: true,
-    scriptPath: resolve("dist/worker/index.js"),
-    assets: { routerConfig: { has_user_worker: true }, directory: resolve("dist/web") },
-    compatibilityDate: "2026-10-01",
-    compatibilityFlags: ["nodejs_compat"],
-    bindings: { TENANT_ID: "formlab", OPERATOR_TOKEN: "test-operator", WEBHOOK_SECRET: "test-agent" },
-    durableObjects: {
-      BOOKING: { className: "Booking", useSQLite: true },
-      CRM: { className: "MockCRM", useSQLite: true },
-    },
-  }),
+  workers({ TENANT_ID: "formlab", OPERATOR_TOKEN: "test-operator", WEBHOOK_SECRET: "test-agent" }),
 )
 const browser = await chromium.launch({ executablePath: process.env.CHROME })
 try {

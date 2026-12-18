@@ -4,12 +4,11 @@
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
   "vars": { "TENANT_ID": "formlab" },
+  "secrets": { "required": ["WEBHOOK_SECRET", "OPERATOR_TOKEN"] },
   "assets": { "directory": "dist/web" },
+  "services": [{ "binding": "CRM_SERVICE", "service": "formlab-mock-crm" }],
   "durable_objects": {
-    "bindings": [
-      { "name": "BOOKING", "class_name": "Booking" },
-      { "name": "CRM", "class_name": "MockCRM" },
-    ],
+    "bindings": [{ "name": "BOOKING", "class_name": "Booking" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Booking", "MockCRM"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Booking"] }]
 }

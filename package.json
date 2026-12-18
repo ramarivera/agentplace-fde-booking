@@ -5,8 +5,8 @@
   "type": "module",
   "description": "FormLab booking gateway and Mission Control",
   "scripts": {
-    "dev": "vite build && wrangler dev",
-    "build": "vite build && wrangler deploy --dry-run --outdir dist/worker",
+    "dev": "vite build && wrangler dev -c wrangler.jsonc -c wrangler.crm.jsonc",
+    "build": "vite build && wrangler deploy --dry-run -c wrangler.crm.jsonc --outdir dist/crm && wrangler deploy --dry-run -c wrangler.jsonc --outdir dist/worker",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "alchemy:plan": "alchemy plan infra/alchemy.run.ts",

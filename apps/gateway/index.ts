@@ -7,7 +7,6 @@ import { Control, Snapshot } from "../../packages/rpc/index.ts"
 import { services, type Result, type Chaos } from "../../packages/domain/index.ts"
 import type { Action, Env } from "./booking.ts"
 export { Booking } from "./booking.ts"
-export { MockCRM } from "../mock-crm/index.ts"
 
 function gateway(env: Env) {
   const dispatch = (caller: "operator" | "agent", action: Action, key = "", body: unknown = null) =>

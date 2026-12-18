@@ -8,6 +8,16 @@ export default Stack(
   "booking-" + tenant,
   { providers: Cloudflare.providers(), state: localState() },
   Effect.gen(function* () {
+    const crm = yield* Cloudflare.Worker("MockCrmService", {
+      main: resolve("apps/mock-crm/index.ts"),
+      compatibility: { date: "2026-10-01", flags: ["nodejs_compat"] },
+      workersDev: false,
+      env: {
+        TENANT_ID: tenant,
+        // Move existing SQLite namespaces intact. Fresh stages create an empty one.
+        CRM: Cloudflare.DurableObject("CRM", { className: "MockCRM", transferredFrom: "Gateway" }),
+      },
+    })
     const worker = yield* Cloudflare.Worker("Gateway", {
       main: resolve("apps/gateway/index.ts"),
       assets: resolve("dist/web"),
@@ -17,7 +27,7 @@ export default Stack(
         OPERATOR_TOKEN: yield* Config.Redacted("OPERATOR_TOKEN"),
         WEBHOOK_SECRET: yield* Config.Redacted("WEBHOOK_SECRET"),
         BOOKING: Cloudflare.DurableObject("BOOKING", { className: "Booking" }),
-        CRM: Cloudflare.DurableObject("CRM", { className: "MockCRM" }),
+        CRM_SERVICE: crm,
       },
     })
     return { url: worker.url }

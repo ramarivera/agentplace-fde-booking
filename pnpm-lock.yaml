@@ -69,9 +69,6 @@ importers:
       '@formlab/domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@formlab/mock-crm':
-        specifier: workspace:*
-        version: link:../mock-crm
       '@formlab/rpc':
         specifier: workspace:*
         version: link:../../packages/rpc

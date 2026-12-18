@@ -8,7 +8,7 @@ import { Journal } from "./activity.ts"
 export type Env = {
   TENANT_ID: string
   BOOKING: DurableObjectNamespace
-  CRM: DurableObjectNamespace
+  CRM_SERVICE: Fetcher
   OPERATOR_TOKEN?: string
   WEBHOOK_SECRET?: string
 }
@@ -24,8 +24,9 @@ export type Action = keyof typeof capabilities
 export class Booking extends DurableObject<Env> {
   private journal = new Journal(this.ctx.storage.sql)
   private crm = async (path: string, body: unknown) =>
-    this.env.CRM.getByName(this.env.TENANT_ID).fetch("https://crm" + path, {
+    this.env.CRM_SERVICE.fetch("https://crm.internal" + path, {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     })
   private conductor = makeConductor(this.ctx.storage.sql, this.crm, this.journal.append, this.env.TENANT_ID)

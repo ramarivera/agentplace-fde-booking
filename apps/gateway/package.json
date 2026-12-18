@@ -7,7 +7,6 @@
     "elysia": "1.4.33",
     "@formlab/domain": "workspace:*",
     "@formlab/conductor": "workspace:*",
-    "@formlab/rpc": "workspace:*",
-    "@formlab/mock-crm": "workspace:*"
+    "@formlab/rpc": "workspace:*"
   }
 }

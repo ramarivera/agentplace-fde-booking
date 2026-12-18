@@ -57,3 +57,16 @@ export class MockCRM extends DurableObject<unknown> {
     return new Response(lookup()!.record, { status: 201, headers: { "Content-Type": "application/json" } })
   }
 }
+
+type Env = { TENANT_ID: string; CRM: DurableObjectNamespace }
+
+// Private service binding only. The stack selects the tenant, never request metadata.
+export default {
+  fetch(request: Request, env: Env) {
+    const path = new URL(request.url).pathname
+    if (request.method !== "POST" || !["/create", "/lookup", "/status", "/configure"].includes(path)) {
+      return new Response(null, { status: 404 })
+    }
+    return env.CRM.getByName(env.TENANT_ID).fetch(request)
+  },
+} satisfies ExportedHandler<Env>

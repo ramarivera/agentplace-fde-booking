@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the URL Wrangler prints and enter the operator token. Choose **New booking** to send a sample request. The dashboard starts empty and only displays actual events. To see the travelers complete a full cycle, set **Chaos → Added latency** to 6500 ms before sending. Select a request to inspect its stages and replay it. To try reconciliation, arm the post-acceptance crash, submit once, select the unresolved request and choose **Reconcile**.
+Wrangler starts both Workers together. Open the gateway URL it prints and enter the operator token. Choose **New booking** to send a sample request. The dashboard starts empty and only displays actual events. To see the travelers complete a full cycle, set **Chaos → Added latency** to 6500 ms before sending. Select a request to inspect its stages and replay it. To try reconciliation, arm the post-acceptance crash, submit once, select the unresolved request and choose **Reconcile**.
 
 ## Agentplace webhook
 
@@ -42,7 +42,9 @@ The customer needs a name and at least one of email or phone. The five service d
 
 Elysia handles REST and the authenticated SSE stream. Mission Control sends Effect RPC requests to `/rpc`. Both transports stamp a caller role and enter the Booking object's capability executor. Tenant identity comes from deployment configuration. Operator history actions address a stored claim by its opaque reference, including after reload.
 
-Each tenant uses two SQLite Durable Objects hosted by one Worker. Booking claims a tenant, caller, action and key before dispatch. Concurrent duplicates join the running request. MockCRM commits independently and deduplicates by scope. Only an explicit pre-acceptance refusal allows another attempt. The conductor stops after three attempts. A lost response or interrupted claim requires matching CRM evidence before the ledger can become successful.
+Each tenant has two Workers and two SQLite Durable Objects. The public `Gateway` in `apps/gateway/index.ts` owns `BOOKING`. It calls the private `MockCrmService` in `apps/mock-crm/index.ts` through the `CRM_SERVICE` service binding. Only the CRM Worker owns the `CRM` namespace. It has no public URL and receives neither gateway secret.
+
+Booking claims a tenant, caller, action and key before dispatch. Concurrent duplicates join the running request. MockCRM commits independently and deduplicates by scope. Only an explicit pre-acceptance refusal allows another attempt. The conductor stops after three attempts. A lost response or interrupted claim requires matching CRM evidence before the ledger can become successful.
 
 The Booking object persists trace events without customer fields. Mission Control reads the newest 500 events and resumes SSE using Last-Event-ID. A larger gap triggers a fresh snapshot. Metrics describe this window. CRM records and the ledger contain customer details. Use synthetic data for this demo.
 
@@ -56,6 +58,6 @@ pnpm exec playwright install chromium
 pnpm test:browser
 ```
 
-The browser check uses the built Worker and site in Miniflare. Set `CHROME` to an existing Chromium executable to use it instead of installing one. Set `SCREENSHOT` to an absolute PNG path for a capture during live dispatch.
+The browser check uses both built Workers, their service binding and the site in Miniflare. Set `CHROME` to an existing Chromium executable to use it instead of installing one. Set `SCREENSHOT` to an absolute PNG path for a capture during live dispatch.
 
-`pnpm build` runs Vite and a Wrangler dry run. For cloud deployment, configure Cloudflare credentials, `TENANT_ID`, `WEBHOOK_SECRET` and `OPERATOR_TOKEN` in the deployment environment. Run `pnpm alchemy:plan` and then `pnpm alchemy:deploy` from the workspace root. Keep the local Alchemy state for subsequent changes. Each tenant gets its own stack. This is a fresh deployment and does not import the earlier prototype's D1 data.
+`pnpm build` runs Vite and a Wrangler dry run for each Worker. For cloud deployment, configure Cloudflare credentials, `TENANT_ID`, `WEBHOOK_SECRET` and `OPERATOR_TOKEN` in the deployment environment. Run `pnpm alchemy:plan` and then `pnpm alchemy:deploy` from the workspace root. Keep the local Alchemy state for subsequent changes. Each tenant gets its own stack. Alchemy declares `Gateway` as the previous host of `MockCRM` so existing stages can transfer that SQLite namespace. On a fresh stage it creates a namespace. This does not import earlier D1 data.

@@ -1,6 +1,7 @@
 import { beforeAll, afterAll, it, expect } from "vitest"
 import { build } from "esbuild"
-import { Miniflare, convertV4MiniflareOptions } from "miniflare"
+import { Miniflare } from "miniflare"
+import { workers } from "./workers.ts"
 import { controlClient } from "../packages/rpc/client.ts"
 import { services, defaults, type Chaos } from "../packages/domain/index.ts"
 
@@ -29,12 +30,13 @@ const post = (key: string, body: unknown = booking, path = "/api/bookings") =>
 const reconcile = (key: string) => post(key, {}, "/api/reconcile/" + key)
 const store = () => mf.unsafeGetDurableObjectStorage("gateway", "Booking", { name: bindings.TENANT_ID })
 const restart = async () => {
-  for (const name of ["Booking", "MockCRM"])
-    await mf.unsafeEvictDurableObject("gateway", name, { name: bindings.TENANT_ID })
+  await mf.unsafeEvictDurableObject("gateway", "Booking", { name: bindings.TENANT_ID })
+  await mf.unsafeEvictDurableObject("formlab-mock-crm", "MockCRM", { name: bindings.TENANT_ID })
 }
 beforeAll(async () => {
   const bundle = await build({
-    entryPoints: ["apps/gateway/index.ts"],
+    entryPoints: { gateway: "apps/gateway/index.ts", crm: "apps/mock-crm/index.ts" },
+    outdir: "dist",
     bundle: true,
     format: "esm",
     platform: "browser",
@@ -42,20 +44,9 @@ beforeAll(async () => {
     external: ["cloudflare:*", "node:*"],
     write: false,
   })
-  const options = (tenant: string) =>
-    convertV4MiniflareOptions({
-      unsafeInspectDurableObjects: true,
-      name: "gateway",
-      modules: true,
-      script: bundle.outputFiles[0]!.text,
-      compatibilityDate: "2026-10-01",
-      compatibilityFlags: ["nodejs_compat"],
-      bindings: { ...bindings, TENANT_ID: tenant },
-      durableObjects: {
-        BOOKING: { className: "Booking", useSQLite: true },
-        CRM: { className: "MockCRM", useSQLite: true },
-      },
-    })
+  const gateway = bundle.outputFiles.find((file) => file.path.endsWith("/gateway.js"))!.text
+  const crm = bundle.outputFiles.find((file) => file.path.endsWith("/crm.js"))!.text
+  const options = (tenant: string) => workers({ ...bindings, TENANT_ID: tenant }, { gateway, crm })
   mf = new Miniflare(options(bindings.TENANT_ID))
   switchTenant = async (tenant) => {
     await mf.setOptions(options(tenant))
@@ -274,4 +265,32 @@ it("supports URL-encoded keys and rejects oversized keys", async () => {
   const { reconcileEndpoint } = await lost.json<{ reconcileEndpoint: string }>()
   expect((await post("", {}, reconcileEndpoint)).status).toBe(200)
   expect((await post("a".repeat(161))).status).toBe(400)
+})
+
+it("writes through the service binding into the private CRM Worker's SQLite object", async () => {
+  const gateway = await mf.getBindings("gateway")
+  expect(gateway).toHaveProperty("CRM_SERVICE")
+  expect(gateway).not.toHaveProperty("CRM")
+  const crm = await mf.getBindings("formlab-mock-crm")
+  expect(crm).toHaveProperty("CRM")
+  expect(crm).not.toHaveProperty("BOOKING")
+  expect(crm).not.toHaveProperty("WEBHOOK_SECRET")
+  expect(crm).not.toHaveProperty("OPERATOR_TOKEN")
+  const db = await mf.unsafeGetDurableObjectStorage("formlab-mock-crm", "MockCRM", {
+    name: bindings.TENANT_ID,
+  })
+  const result = await post("binding-test")
+  expect(result.status).toBe(201)
+  const { crmRecord } = await result.json<{ crmRecord: { crmRecordId: string } }>()
+  const rows = await db.exec(
+    "SELECT record FROM bookings WHERE json_extract(record, '$.record.crmRecordId') = ?",
+    crmRecord.crmRecordId,
+  )
+  expect(rows).toHaveLength(1)
+  expect(JSON.parse(String(rows[0]!.record))).toEqual({ record: crmRecord })
+  const leaked = await fetch(base + "/status", {
+    method: "POST",
+    headers: { authorization: "Bearer " + bindings.OPERATOR_TOKEN },
+  })
+  expect(leaked.status).toBe(404)
 })
