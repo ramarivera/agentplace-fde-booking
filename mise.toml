@@ -1,0 +1,38 @@
+# Mise configuration for agentplace-fde-booking (FormLab).
+# Secrets are age-encrypted in fnox.toml and decrypted on demand via fnox.
+
+[tools]
+pnpm = "10.33.2"
+fnox = "1.35.1"
+
+[tasks.dev]
+description = "Build web assets and run local Cloudflare Worker dev server"
+run = "fnox exec -- pnpm dev"
+
+[tasks.build]
+description = "Build web assets and dry-run bundle the Worker(s)"
+run = "pnpm build"
+
+[tasks.typecheck]
+description = "Run TypeScript typecheck"
+run = "pnpm typecheck"
+
+[tasks.test]
+description = "Run Vitest unit and integration tests"
+run = "pnpm test"
+
+[tasks."test:browser"]
+description = "Run Playwright Mission Control browser verification"
+run = "pnpm test:browser"
+
+[tasks."alchemy:plan"]
+description = "Preview Cloudflare deployment plan via Alchemy with fnox secrets"
+run = "fnox exec -- pnpm alchemy:plan"
+
+[tasks."alchemy:deploy"]
+description = "Deploy Cloudflare Workers via Alchemy with fnox secrets"
+run = "fnox exec -- pnpm alchemy:deploy"
+
+[tasks.deploy]
+description = "Build and deploy to Cloudflare via Alchemy with fnox secrets"
+run = "pnpm build && fnox exec -- pnpm alchemy:deploy"

@@ -7,3 +7,6 @@ dist/
 
 .wrangler/
 .dev.vars*
+
+*-age.key
+*.key
