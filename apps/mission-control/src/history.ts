@@ -51,12 +51,13 @@ export function groupHistory(events: Control["events"]): Trace[] {
     let trace = traces.get(event.traceId)
     if (!trace) {
       const recovered = event.status === "unknown" && resolved.has(event.key)
+      const retrying = event.status === "started" && (event.attempt?.number ?? 0) > 1
       trace = {
         id: event.traceId,
         latest: event,
         entries: [],
         duration: 0,
-        status: recovered ? "reconciled" : event.status,
+        status: recovered ? "reconciled" : retrying ? "retry" : event.status,
       }
       traces.set(event.traceId, trace)
     }

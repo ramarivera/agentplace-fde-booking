@@ -16,6 +16,7 @@ const capabilities = {
   submit: { ...bookingActions.submit, roles: ["agent", "operator"] },
   reconcile: { ...bookingActions.reconcile, roles: ["agent", "operator"] },
   history: { kind: "sensitive", roles: ["operator"], gate: "existing-claim" },
+  attempts: { kind: "read", roles: ["operator"], gate: "operator" },
   snapshot: { kind: "read", roles: ["operator"], gate: "operator" },
   configure: { kind: "sensitive", roles: ["operator"], gate: "explicit" },
   stream: { kind: "read", roles: ["operator"], gate: "operator" },
@@ -29,7 +30,7 @@ export class Booking extends DurableObject<Env> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     })
-  private conductor = makeConductor(this.ctx.storage.sql, this.crm, this.journal.append, this.env.TENANT_ID)
+  private conductor = makeConductor(this.ctx.storage, this.crm, this.journal.append, this.env.TENANT_ID)
   private execute = Effect.fn("CapabilityExecutor.execute")(function* (
     self: Booking,
     cmd: Omit<Command, "action"> & { action: Action },
@@ -37,6 +38,7 @@ export class Booking extends DurableObject<Env> {
     const { action, caller, body, key } = cmd
     if (!Object.hasOwn(capabilities, action) || !capabilities[action].roles.some((role) => role === caller))
       return new Response(null, { status: 403 })
+    if (action === "attempts") return Response.json(self.journal.attempts(key))
     if (action === "stream") return self.journal.stream(Number(key))
     if (action === "snapshot" || action === "configure") {
       if (action === "configure" && !Schema.is(PatchSchema)(body)) return new Response(null, { status: 400 })

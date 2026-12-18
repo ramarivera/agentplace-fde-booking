@@ -4,7 +4,7 @@ import { Effect, Layer } from "effect"
 import { RpcServer, RpcSerialization } from "effect/rpc"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Control, Snapshot } from "../../packages/rpc/index.ts"
-import { services, type Result, type Chaos } from "../../packages/domain/index.ts"
+import { services, type Activity, type Result, type Chaos } from "../../packages/domain/index.ts"
 import type { Action, Env } from "./booking.ts"
 export { Booking } from "./booking.ts"
 
@@ -24,6 +24,7 @@ function gateway(env: Env) {
     Submit: ({ key, body }) => operator<Result>("submit", key, body),
     Reconcile: ({ key }) => operator<Result>("reconcile", key),
     History: ({ scope, operation }) => operator<Result>("history", scope, operation),
+    Attempts: ({ traceId }) => operator<Activity[]>("attempts", traceId),
     Snapshot: () => operator<typeof Snapshot.Type>("snapshot"),
     Configure: (patch) => operator<Chaos>("configure", "", patch),
   })

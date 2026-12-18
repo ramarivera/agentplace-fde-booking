@@ -294,3 +294,54 @@ it("writes through the service binding into the private CRM Worker's SQLite obje
   })
   expect(leaked.status).toBe(404)
 })
+
+it("resumes a declined booking once per failure revision across restarts", async () => {
+  const before = await snapshot()
+  await configure({ offline: true })
+  try {
+    expect((await post("operator-retry")).status).toBe(503)
+    const failure = (await snapshot()).events[0]!
+    const retry = (revision: string) =>
+      rpc()((c) => c.History({ scope: failure.key, operation: { retry: revision } }))
+    expect(failure.retryRevision).toBeTruthy()
+    await restart()
+    const attempts = async () =>
+      (await snapshot()).events
+        .filter((e) => e.traceId === failure.traceId && e.attempt && e.status !== "started")
+        .reverse()
+    const rows = await attempts()
+    expect(await rpc()((c) => c.Attempts({ traceId: failure.traceId }))).toEqual(rows)
+    expect(rows.map((e) => e.attempt?.backoffMs)).toEqual([50, 100, undefined])
+    rows.forEach((e, i) => {
+      expect(e.attempt).toMatchObject({ number: i + 1, httpStatus: 503, latencyMs: e.duration })
+      expect(e.attempt!.sentAt).toBeLessThanOrEqual(e.at)
+      expect(JSON.stringify(e)).not.toContain(booking.customer.email)
+    })
+    const requests = await Promise.all([retry(failure.retryRevision!), retry(failure.retryRevision!)])
+    expect(requests.map((r) => r.status).sort()).toEqual([409, 503])
+    expect((await retry(failure.retryRevision!)).status).toBe(409)
+    await configure({})
+    const next = (await snapshot()).events[0]!
+    expect((await retry(next.retryRevision!)).status).toBe(201)
+    expect((await retry(next.retryRevision!)).status).toBe(409)
+    expect((await attempts()).map((e) => e.attempt!.number)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect((await attempts()).at(-1)?.attempt?.httpStatus).toBe(201)
+    expect((await post("operator-retry")).status).toBe(200)
+    expect(await snapshot()).toMatchObject({ attempts: before.attempts + 7, records: before.records + 1 })
+  } finally {
+    await configure({})
+  }
+})
+
+it("keeps response latency absent after transport loss and refuses retry", async () => {
+  await configure({ crashAfterAccept: true })
+  expect((await post("no-retry")).status).toBe(502)
+  const { events, attempts } = await snapshot()
+  const lost = events[0]!
+  expect(lost.attempt?.number).toBe(1)
+  expect(lost.attempt?.httpStatus).toBeUndefined()
+  expect(lost.attempt?.latencyMs).toBeUndefined()
+  expect(lost.retryRevision).toBeUndefined()
+  expect((await rpc()((c) => c.History({ scope: lost.key, operation: { retry: "stale" } }))).status).toBe(409)
+  expect((await snapshot()).attempts).toBe(attempts)
+})

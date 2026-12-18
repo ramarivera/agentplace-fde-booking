@@ -1,5 +1,5 @@
 import { Effect, Option, Result, Schema, SchemaIssue } from "effect"
-import { BookingSchema, services, type Booking } from "../domain/index.ts"
+import { BookingSchema, services, type Attempt, type Booking } from "../domain/index.ts"
 
 export const capabilities = {
   submit: {
@@ -85,26 +85,40 @@ export const requestCrm = Effect.fn("Booking.requestCrm")(function* (
   scope: string,
   expected: string,
   booking: Booking | undefined,
-  declined: (duration: number, retry: boolean) => void,
+  offset: number,
+  onSend: (attempt: Attempt) => void,
+  observe: (attempt: Attempt) => void,
 ): Effect.fn.Return<Outcome> {
   const path = booking ? capabilities.submit.binding : capabilities.reconcile.binding
   for (let attempt = 0; ; attempt++) {
     const sent = Date.now()
+    const call = { number: offset + attempt + 1, sentAt: sent }
+    onSend(call)
     const response = yield* Effect.tryPromise(() => crm(path, booking ? { scope, booking } : { scope })).pipe(
       Effect.option,
     )
-    if (Option.isNone(response)) return { state: "unknown" }
+    if (Option.isNone(response)) {
+      observe(call)
+      return { state: "unknown" }
+    }
     const res = response.value
+    const measured = { ...call, httpStatus: res.status, latencyMs: Date.now() - sent }
     if (!res.ok) {
       // Only a definitive rejection can authorize another write. A lookup never writes.
       if (!booking || res.status !== 503 || res.headers.get("x-not-accepted") !== "true") {
+        observe(measured)
         return { state: "unknown" }
       }
-      declined(Date.now() - sent, attempt < 2)
-      if (attempt === 2) return { state: "failed" }
-      yield* Effect.sleep(50 * 2 ** attempt)
+      if (attempt === 2) {
+        observe(measured)
+        return { state: "failed" }
+      }
+      const backoffMs = 50 * 2 ** attempt
+      observe({ ...measured, backoffMs })
+      yield* Effect.sleep(backoffMs)
       continue
     }
+    observe(measured)
     const decoded = yield* Effect.tryPromise(() => res.json()).pipe(
       Effect.option,
       Effect.map(Option.flatMap(decodeResponse)),

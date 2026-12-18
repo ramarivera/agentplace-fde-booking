@@ -1,7 +1,7 @@
 .flow { container-type:inline-size }
 .overview { height:124px; gap:20px; justify-content:space-between }
 .overview h1 { font-size:28px; font-weight:650 }
-.overview p, .caption, .next p, .timing, .axis, .spot-head code { color:var(--secondary) }
+.overview p, .caption { color:var(--secondary) }
 .metrics { gap:3px; justify-content:flex-end; flex-wrap:wrap; max-width:800px }
 .metric { border-radius:7px; color:inherit; font-weight:550; gap:5px; font-size:13px; padding:7px 10px }
 .metric.source { background:#f4f5f8 }
@@ -10,11 +10,11 @@
 .metric.pending { --tone:#895cec }
 .metric[aria-pressed=true] { box-shadow:inset 0 0 0 1px #d6cff5 }
 .canvas { border:1px solid #dfe3eb; border-radius:16px; overflow:hidden; box-shadow:0 3px 12px #242b5504 }
-.map-bar, .notice, .spot-head, .axis, .next dl div, .queue, .spot-head div {
+.map-bar, .notice, .queue {
   display:flex; align-items:center; gap:12px;
 }
 .map-bar { height:50px; padding-inline:24px; color:var(--secondary); font-size:12px }
-.map-bar b, .next b { text-transform:uppercase; font-size:10.5px; letter-spacing:.14em; color:var(--secondary); font-weight:600 }
+.map-bar b { text-transform:uppercase; font-size:10.5px; letter-spacing:.14em; color:var(--secondary); font-weight:600 }
 .picks { justify-content:center }
 .map {
   isolation:isolate; position:relative; height:420px; border-block:1px solid var(--line);
@@ -43,7 +43,7 @@
 .caption { position:absolute; bottom:35px; left:4.5%; background:#ffffffe6 }
 .notice { height:64px; background:#fafbfc; padding:0 24px; gap:18px }
 .notice > svg { color:var(--green) }
-.notice:has(button) > svg, .spot-head > svg, .axis strong, .next dl div:last-child dd { color:#b35609 }
+.notice:has(button) > svg { color:#b35609 }
 .notice span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .notice strong { flex-shrink:0 }
 .notice button { margin-left:auto; flex-shrink:0 }
@@ -55,35 +55,13 @@
 .queue .rosette { width:17px; height:17px }
 .requests-bar .select { margin-left:auto; width:120px }
 .map:has(.spotlight) > :not(.spotlight) { visibility:hidden }
-.spotlight { position:absolute; inset:0; display:grid; grid-template-columns:60% 40%; background:white; animation:appear 180ms ease-out }
-.signal, .next { position:relative; padding:28px; min-width:0 }
-.spot-head { font-size:16px; letter-spacing:-.025em }
-.spot-head div { margin-left:auto; gap:6px; font-size:12px }
-.spot-head button { padding:5px; border-radius:6px }
-.spot-head button:hover { background:var(--hover) }
-.fan { position:absolute; inset:17% 2%; width:96%; height:68%; animation:fan-open 440ms ease-out; transform-origin:center }
-@keyframes fan-open { from { transform:scaleY(.08); opacity:.2 } }
-.timing { position:absolute; top:21% }
-.timing strong { display:block; font-size:clamp(34px,5cqw,64px); letter-spacing:-.06em; line-height:1.15; color:#191b21 }
-.axis { position:absolute; bottom:22px; inset-inline:28px; justify-content:space-between; border-top:1px dashed #dbe0ea; padding-top:12px; font-size:12px }
-.next { background:#fbfbfd; border-left:1px solid var(--line); display:flex; flex-direction:column; justify-content:center }
-.next h2 { font-size:24px; margin:15px 0 5px }
-.next p { min-height:46px; font-size:14px }
-.next dl { margin:16px 0 24px }
-.next dl div { justify-content:space-between; border-top:1px solid var(--line); padding:12px 0 }
-.next dd { font-weight:600 }
-.next .trace-actions button { flex:1; min-height:36px }
 @container (width < 1020px) {
   .overview { flex-direction:column; align-items:start; justify-content:center; gap:8px; height:140px }
   .metrics { margin:0; max-width:none; justify-content:start }
   .queue { font-size:12px; gap:4px }
-  .spotlight { grid-template-columns:52% 48% }
-  .signal,.next { padding:18px }
   .stage { font-size:13px; width:138px }
   .boundary span { top:8px }
   .cached { left:39% }
-  .spot-head code { display:none }
-  .next .trace-actions button { padding-inline:6px }
 }
 @container (width < 740px) {
   .flow .overview { height:160px; gap:10px; align-items:stretch }
@@ -116,22 +94,9 @@
   .queues { grid-template-columns:repeat(2,1fr) }
   .queue { height:44px; padding:4px; font-size:11px }
   .queue strong { margin-left:auto }
-  .spotlight { grid-template-columns:100%; grid-template-rows:36% 64% }
-  .signal,.next { padding:12px }
-  .spot-head { font-size:13px; gap:6px }
-  .timing { top:27%; font-size:11px }
-  .timing strong { font-size:26px }
-  .axis { bottom:7px; inset-inline:12px; padding-top:4px; font-size:10px }
-  .next { border-left:0; border-top:1px solid var(--line) }
-  .next h2 { font-size:20px; margin-top:6px }
-  .next p { font-size:12px }
-  .next dl { margin:10px 0 }
-  .next dl div { padding:8px 0 }
-  .next .trace-actions button { padding-inline:5px; font-size:11px }
 }
 @media (max-width:500px) {
   .requests-bar .select { width:100px; font-size:11px }
   .requests-bar .search { padding-inline:5px }
   .requests-bar h2 { font-size:13px }
 }
-.timing strong span { font-size:.45em; letter-spacing:-.03em }

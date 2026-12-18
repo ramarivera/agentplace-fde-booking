@@ -34,9 +34,20 @@ export const ResultSchema = Schema.Struct({
   body: Schema.Record(Schema.String, Schema.Unknown),
 })
 export type Result = { status: number; body: Record<string, unknown> }
+export const AttemptSchema = Schema.Struct({
+  number: Schema.Number,
+  sentAt: Schema.Number,
+  httpStatus: Schema.optional(Schema.Number),
+  latencyMs: Schema.optional(Schema.Number),
+  backoffMs: Schema.optional(Schema.Number),
+})
+export type Attempt = typeof AttemptSchema.Type
+
 export const ActivitySchema = Schema.Struct({
   id: Schema.Number,
   traceId: Schema.String,
+  attempt: Schema.optional(AttemptSchema),
+  retryRevision: Schema.optional(Schema.String),
   service: Schema.String,
   stage: Schema.String,
   status: Schema.String,

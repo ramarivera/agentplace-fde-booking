@@ -20,6 +20,17 @@ export class Journal {
       .toArray()
       .map(({ id, data }): Activity => ({ ...JSON.parse(data), id }))
   }
+  attempts(traceId: string) {
+    return this.sql
+      .exec<{ id: number; data: string }>(
+        `SELECT id,data FROM events WHERE json_extract(data,'$.traceId')=?
+       AND json_extract(data,'$.stage')='crm' AND json_extract(data,'$.status')!='started'
+       ORDER BY id`,
+        traceId,
+      )
+      .toArray()
+      .map(({ id, data }): Activity => ({ ...JSON.parse(data), id }))
+  }
   stream(after: number) {
     let cleanup = () => {}
     const encoder = new TextEncoder()

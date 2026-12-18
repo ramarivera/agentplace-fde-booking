@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react"
+import { useCallback, useEffect, useState, useMemo } from "react"
 import { Schema } from "effect"
 import {
   services,
@@ -10,7 +10,7 @@ import {
 import { controlClient } from "../../../packages/rpc/client.ts"
 
 const parseEvent = Schema.decodeUnknownSync(ActivitySchema)
-type Scenario = "submit" | "invalid" | "replay" | "conflict" | "reconcile"
+type Scenario = "submit" | "invalid" | "replay" | "conflict" | "reconcile" | "retry"
 export function useControl() {
   const [token, setToken] = useState(() => sessionStorage.getItem("formlab.token") ?? "")
   const [authorized, setAuthorized] = useState(false)
@@ -97,6 +97,7 @@ export function useControl() {
       clearTimeout(retry)
     }
   }, [rpc, token])
+  const attempts = useCallback((traceId: string) => rpc((c) => c.Attempts({ traceId })), [rpc])
   const unlock = (value: string) => {
     if (value === token) return
     sessionStorage.setItem("formlab.token", value)
@@ -120,7 +121,7 @@ export function useControl() {
       setError("Couldn't update the CRM controls.")
     }
   }
-  const run = async (action: Scenario, slug: string, key?: string) => {
+  const run = async (action: Scenario, slug: string, key?: string, retryRevision?: string) => {
     try {
       if (action === "submit" || action === "invalid") {
         const body = {
@@ -132,7 +133,14 @@ export function useControl() {
         await rpc((c) => c.Submit({ key: crypto.randomUUID(), body }))
       } else {
         if (!key) throw new Error("Missing booking reference")
-        await rpc((c) => c.History({ scope: key, operation: action }))
+        if (action === "retry" && !retryRevision) throw new Error("Missing retry revision")
+        const result = await rpc((c) =>
+          c.History({ scope: key, operation: action === "retry" ? { retry: retryRevision! } : action }),
+        )
+        if (action === "retry" && result.status === 409) {
+          setError("This failure is no longer eligible for retry.")
+          return
+        }
       }
       setChaos((await rpc((c) => c.Snapshot())).chaos)
       setError("")
@@ -142,6 +150,7 @@ export function useControl() {
   }
   return {
     services,
+    attempts,
     connected,
     error,
     events,

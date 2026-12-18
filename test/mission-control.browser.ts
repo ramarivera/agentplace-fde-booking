@@ -1,7 +1,7 @@
 import { verifyRosettes, verifyGeometry, verifyUnlock, verifyIdle } from "./control-interactions.ts"
 import { Miniflare } from "miniflare"
 import { workers } from "./workers.ts"
-import { chromium } from "playwright"
+import { chromium, type Locator } from "playwright"
 import { strict as assert } from "node:assert"
 import { controlClient } from "../packages/rpc/client.ts"
 import { services } from "../packages/domain/index.ts"
@@ -92,22 +92,47 @@ try {
   await submit(4, "waiting")
   await page.getByText("Inspect retry").click()
   const spotlight = page.getByLabel("Retry spotlight")
-  await spotlight.getByText(/Acceptance unknown/).waitFor()
-  assert.equal(await spotlight.locator(".timing strong").innerText(), "—")
+  await spotlight
+    .locator(".spot-actions")
+    .getByText(/Acceptance unknown/)
+    .waitFor()
+  await spotlight.getByText("No latency recorded").waitFor()
+  await spotlight.getByText("No response", { exact: true }).waitFor()
+  assert.ok(await spotlight.getByText("Retry now").isDisabled())
   await spotlight.getByRole("button", { name: "Reconcile" }).click()
   await spotlight.waitFor({ state: "detached" })
   await page.locator("tbody tr").first().getByText("Reconciled").waitFor()
   await totals([13, 12, 1, 0])
   await rpc((c) => c.Configure({ offline: true }))
-  await submit(2, "declined")
+  const declined = await submit(2, "declined")
   await page.locator("tbody tr").first().getByText("Failed").waitFor()
   await totals([14, 12, 1, 1])
   await page.evaluate(() => window.scrollTo(0, 0))
   const bounds = await page.locator(".map").boundingBox()
   await page.locator('[data-hop="attention"]').click()
-  await spotlight.getByText(/returned 503/).waitFor()
-  await spotlight.getByText("Reached CRM").waitFor()
-  assert.match(await spotlight.locator(".timing strong").innerText(), /^[0-9.]+ (ms|s)$/)
+  await spotlight.getByText("3 attempts").waitFor()
+  const records = (await rpc((c) => c.Snapshot())).events
+    .filter((e) => e.traceId === declined.body.traceId && e.attempt && e.status !== "started")
+    .reverse()
+  assert.equal(records.length, 3)
+  assert.equal(await spotlight.locator("li").count(), 3)
+  assert.equal(await spotlight.locator("canvas,svg:not(button svg)").count(), 0)
+  for (const [index, entry] of records.entries()) {
+    const row = spotlight.locator("li").nth(index)
+    const attempt = entry.attempt!
+    await row.getByText("Attempt #" + (index + 1)).waitFor()
+    assert.equal(await row.locator("time").getAttribute("datetime"), new Date(attempt.sentAt).toISOString())
+    assert.equal(await row.locator(".attempt-detail p").textContent(), entry.message)
+    assert.equal(await row.locator(".response-code").textContent(), "HTTP 503")
+    assert.equal(
+      await row.locator("div:has(> small)").nth(1).textContent(),
+      "Latency" + attempt.latencyMs + " ms",
+    )
+    assert.equal(
+      await row.locator("div:has(> small)").nth(2).textContent(),
+      "Backoff" + ["50 ms", "100 ms", "None scheduled"][index],
+    )
+  }
   assert.deepEqual(await page.locator(".map").boundingBox(), bounds)
   await page.waitForTimeout(460)
   if (process.env.SCREENSHOT)
@@ -219,6 +244,38 @@ try {
     await page.screenshot({ path: process.env.SCREENSHOT + ".mobile.png", scale: "css" })
   await verifyGeometry(page)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await rpc((c) => c.Configure({ offline: true, latencyMs: 0 }))
+  await submit(0, "second-failure")
+  await page.locator("tbody tr").first().getByText("Failed").waitFor()
+  await page.evaluate(() => window.scrollTo(0, 160))
+  // Exercise the visible controls without Playwright scrolling them to center.
+  const clickVisible = async (control: Locator) => {
+    const box = await control.boundingBox()
+    assert.ok(box && box.y >= 0 && box.y + box.height <= 844)
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  const mobileBox = await page.locator(".map").boundingBox()
+  await clickVisible(page.getByText("Inspect retry"))
+  await spotlight.getByText("Whole-body cryotherapy").waitFor()
+  await page.waitForTimeout(200)
+  assert.deepEqual(await page.locator(".map").boundingBox(), mobileBox)
+  await clickVisible(spotlight.getByLabel("Next issue"))
+  await spotlight.getByText("Contrast therapy").waitFor()
+  assert.deepEqual(await page.locator(".map").boundingBox(), mobileBox)
+  await clickVisible(spotlight.getByLabel("Previous issue"))
+  await spotlight.getByText("Whole-body cryotherapy").waitFor()
+  assert.deepEqual(await page.locator(".map").boundingBox(), mobileBox)
+  assert.equal(await page.locator("input[type=password]").count(), 0)
+  if (process.env.SCREENSHOT)
+    await page.screenshot({ path: process.env.SCREENSHOT + ".attempts.png", scale: "css" })
+  await rpc((c) => c.Configure({ offline: false, latencyMs: 450 }))
+  await clickVisible(spotlight.getByText("Retry now"))
+  await spotlight.getByText("4 attempts").waitFor()
+  await spotlight.locator(".response-code").getByText("In flight").waitFor()
+  await spotlight.getByText("HTTP 201").waitFor()
+  assert.ok(await spotlight.getByText("Retry now").isDisabled())
+  await clickVisible(page.getByText("Back to path"))
+  assert.deepEqual(await page.locator(".map").boundingBox(), mobileBox)
   assert.deepEqual(errors, [])
   console.log("Mission Control passed desktop, mobile, rosette, beam motion, and replay checks")
 } finally {

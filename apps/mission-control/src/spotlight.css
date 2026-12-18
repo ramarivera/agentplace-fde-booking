@@ -1,0 +1,56 @@
+.spotlight {
+  position:absolute; inset:0; display:grid; grid-template-rows:86px minmax(0,1fr) 64px;
+  background:white; animation:timeline-in 140ms ease-out; font-variant-numeric:tabular-nums;
+}
+@keyframes timeline-in { from { opacity:.65 } }
+.spot-head, .spot-actions, .spot-head nav { display:flex; align-items:center; gap:10px }
+.spot-head, .spot-actions { padding:0 24px }
+.spot-head { gap:22px; border-bottom:1px solid var(--line) }
+.booking-id { flex:1; min-width:0; color:var(--secondary); font-size:12px }
+.booking-id h2 { font-size:18px; color:#191b21; margin-bottom:3px }
+.booking-id code { font-size:11px }
+.spot-head nav { font-size:12px; justify-content:space-between; min-width:108px }
+.spot-head nav button { border-radius:6px; padding:6px }
+.spot-head nav button:enabled:hover { background:var(--hover) }
+.spot-head .status { min-width:86px }
+.spot-head > strong { min-width:82px }
+.spotlight ol { overflow:auto; scrollbar-gutter:stable; padding-inline:24px; overscroll-behavior:contain }
+.spotlight li {
+  display:grid; grid-template-columns:16% minmax(0,1fr) 13% 16% 14%; align-items:center;
+  min-height:88px; padding:12px 0; font-size:13px;
+}
+.spotlight li + li { border-top:1px solid var(--line) }
+.spotlight li small, .attempt-id time { display:block; font-size:11.5px; color:var(--secondary) }
+.spotlight li small { margin-bottom:5px }
+.attempt-id time { margin-top:5px }
+.attempt-path { font-weight:520 }
+.attempt-path span { color:#9499a7; margin-inline:4px }
+.attempt-detail p { color:var(--secondary); margin-top:4px; font-size:12px; overflow-wrap:anywhere }
+.response-code { background:#fff3df; color:#974605; border-radius:5px; padding:3px 6px; font-size:12px; font-weight:550 }
+.response-code[data-ok=true] { color:#126e51; background:#e9f7f1 }
+.spot-actions { background:#fafbfc; border-top:1px solid var(--line) }
+.spot-actions span { color:var(--secondary); margin-right:auto }
+.spot-actions button { background:white }
+@container (width < 950px) {
+  .spot-head { gap:8px }
+  .spot-head,.spot-actions { padding-inline:14px }
+  .spotlight ol { padding-inline:14px }
+  .spotlight li { font-size:12px; grid-template-columns:17% minmax(0,1fr) 13% 15% 15% }
+  .attempt-path span { margin:0 }
+}
+@container (width < 740px) {
+  .spotlight { grid-template-rows:122px minmax(0,1fr) 94px }
+  .spot-head { display:grid; grid-template-columns:1fr auto; gap:3px; padding-block:8px }
+  .booking-id { grid-column:1/-1 }
+  .booking-id h2 { font-size:15px }
+  .spot-head nav { grid-row:3; justify-self:start }
+  .spot-head > strong { font-size:12px; text-align:center }
+  .spotlight li { grid-template-columns:repeat(3,1fr); gap:8px 4px; align-items:start }
+  .attempt-id, .attempt-detail { grid-column:1/-1 }
+  .attempt-id { display:flex; align-items:center; justify-content:space-between }
+  .attempt-id time { margin:0 }
+  .attempt-path,.attempt-path code { font-size:11px }
+  .spot-actions { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:6px 10px }
+  .spot-actions span { grid-column:1/-1; font-size:12px }
+  .spot-actions button { padding:0 4px; font-size:11px }
+}

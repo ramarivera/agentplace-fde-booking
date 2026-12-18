@@ -1,5 +1,5 @@
 import { Context, Deferred, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
-import type { Activity, Booking, Command, Result } from "../domain/index.ts"
+import type { Activity, Attempt, Booking, Command, Result } from "../domain/index.ts"
 import {
   capabilities,
   digest,
@@ -27,18 +27,27 @@ type Status =
 
 function activity(emit: Emit, traceId: string, service: string) {
   const context = { traceId, service, key: "" }
-  function start(stage: Stage, message: string) {
+  function start(stage: Stage, message?: string) {
     const startTime = Date.now()
-    const publish = (status: Status, message: string, elapsed?: number) => {
+    const publish = (status: Status, message: string, attempt?: Attempt, retryRevision?: string) => {
       const at = Date.now()
       try {
-        emit({ ...context, stage, status, message, at, duration: elapsed ?? at - startTime })
+        emit({
+          ...context,
+          stage,
+          status,
+          message,
+          at,
+          duration: attempt?.latencyMs ?? at - startTime,
+          attempt,
+          retryRevision,
+        })
       } catch {
         // A broken stream must not change the durable result or strand joiners.
         console.error("Could not append booking activity", traceId, stage, status)
       }
     }
-    publish("started", message)
+    if (message) publish("started", message)
     return publish
   }
   return { context, start }
@@ -59,14 +68,21 @@ const unknown = {
 type ConductorShape = { execute: (cmd: Command) => Effect.Effect<Result> }
 
 class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Conductor") {
-  static make(sql: SqlStorage, crm: Crm, emit: Emit, tenant: string) {
+  static make(storage: DurableObjectStorage, crm: Crm, emit: Emit, tenant: string) {
     return Effect.sync((): ConductorShape => {
-      const ledger = makeLedger(sql)
+      const ledger = makeLedger(storage)
 
       const execute = Effect.fn("Conductor.execute")(function* (cmd: Command): Effect.fn.Return<Result> {
         const span = yield* Effect.option(Effect.currentSpan)
-        const traceId = Option.isSome(span) ? span.value.traceId : crypto.randomUUID()
-        const { context, start } = activity(emit, traceId, serviceName(cmd.body))
+        const history = cmd.action === "history" && cmd.caller === "operator"
+        const manual =
+          history && Schema.is(Schema.Struct({ retry: Schema.String }))(cmd.body) ? cmd.body.retry : undefined
+        const resumed = manual !== undefined ? ledger.retry(cmd.key, manual) : undefined
+        if (manual !== undefined && !resumed)
+          return { status: 409, body: { message: "This failure is no longer eligible for retry." } }
+        const traceId =
+          resumed?.input.traceId ?? (Option.isSome(span) ? span.value.traceId : crypto.randomUUID())
+        const { context, start } = activity(emit, traceId, serviceName(resumed?.input.booking ?? cmd.body))
         let idempotencyKey = cmd.key
         const respond = (status: number, body: Result["body"], replayed = false): Result => ({
           status,
@@ -100,7 +116,7 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
           validation("invalid", "Request validation failed")
           return respond(400, { error: "ValidationError", code: "BOOKING.VALIDATION_FAILED", issues })
         }
-        let booking: Booking | undefined
+        let booking: Booking | undefined = resumed?.input.booking
         let intent: string | undefined
         if (cmd.action === "submit") {
           const decoded = validateBooking(cmd.body)
@@ -114,7 +130,6 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
         }
 
         // Hash an unambiguous tuple so neither activity nor CRM scope exposes caller data.
-        const history = cmd.action === "history" && cmd.caller === "operator"
         const reconcile = cmd.action === "reconcile" || (history && cmd.body === "reconcile")
         const scope = history
           ? cmd.key
@@ -123,7 +138,9 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
         validation("succeeded", "Request validated")
 
         const admission = start("ledger", "Checking the booking key")
-        const admitted = yield* Effect.option(ledger.admit(scope, intent, context.service))
+        const admitted = resumed
+          ? Option.some(resumed.owner)
+          : yield* Effect.option(ledger.admit(scope, intent, context.service))
         if (Option.isNone(admitted)) {
           admission("failed", "Could not verify the durable claim")
           return respond(503, { error: "LedgerUnavailableError", message: "Booking storage unavailable." })
@@ -178,31 +195,50 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
         const dispatch = Effect.fn("Conductor.dispatch")(function* (
           expected: string,
         ): Effect.fn.Return<Outcome> {
-          const finish = booking
-            ? start("crm", "Creating the CRM record")
-            : start("reconcile", "Looking up the CRM record")
-          let lastDecline: number | undefined
-          const outcome = yield* requestCrm(crm, scope, expected, booking, (duration, retry) => {
-            lastDecline = duration
-            if (retry) finish("retry", "CRM 503. Write declined. Retrying.", duration)
-          })
-          const stored = yield* Effect.option(ledger.store(scope, outcome))
+          const finish = start(booking ? "crm" : "reconcile")
+          let last: Attempt | undefined
+          const outcome = yield* requestCrm(
+            crm,
+            scope,
+            expected,
+            booking,
+            resumed?.input.attempts ?? 0,
+            (call) =>
+              finish("started", booking ? "Creating the CRM record" : "Looking up the CRM record", call),
+            (attempt) => {
+              last = attempt
+              if (attempt.backoffMs !== undefined)
+                finish("retry", "CRM 503. Write declined. Retrying.", attempt)
+            },
+          )
+          const retryInput =
+            outcome.state === "failed" && booking && last
+              ? { booking, traceId, revision: crypto.randomUUID(), attempts: last.number }
+              : undefined
+          const stored = yield* Effect.option(ledger.store(scope, outcome, retryInput))
           if (Option.isNone(stored)) {
             finish(
               "unknown",
               outcome.state === "succeeded"
                 ? "CRM confirmed the booking. Could not persist the outcome"
                 : "Could not persist the outcome",
+              last,
             )
             return { state: "unknown" }
           }
           if (outcome.state === "succeeded") {
-            if (booking) finish("succeeded", "CRM confirmed the booking")
-            else finish("reconciled", "Confirmed the original CRM record")
+            if (booking) finish("succeeded", "CRM confirmed the booking", last)
+            else finish("reconciled", "Confirmed the original CRM record", last)
           } else if (outcome.state === "failed") {
-            finish("failed", "CRM 503. Write declined on all attempts.", lastDecline)
+            finish("failed", "CRM 503. Write declined on all attempts.", last, retryInput?.revision)
           } else {
-            finish("unknown", "Booking outcome remains unconfirmed")
+            finish(
+              "unknown",
+              last?.httpStatus === undefined
+                ? "No CRM response received. Acceptance unknown."
+                : "Booking outcome remains unconfirmed",
+              last,
+            )
           }
           return outcome
         })
@@ -230,8 +266,8 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
   }
 }
 
-export function makeConductor(sql: SqlStorage, crm: Crm, emit: Emit, tenant: string) {
-  const runtime = ManagedRuntime.make(Layer.effect(Conductor, Conductor.make(sql, crm, emit, tenant)))
+export function makeConductor(storage: DurableObjectStorage, crm: Crm, emit: Emit, tenant: string) {
+  const runtime = ManagedRuntime.make(Layer.effect(Conductor, Conductor.make(storage, crm, emit, tenant)))
   return {
     execute: (cmd: Command): Promise<Result> =>
       runtime.runPromise(Effect.flatMap(Conductor, (service) => service.execute(cmd))),

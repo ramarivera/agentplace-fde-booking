@@ -1,7 +1,10 @@
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react"
-import { dispatched, labels, latency, type Action, type Trace } from "./history"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
+import { labels, type Action, type Control, type Entry, type Trace } from "./history"
+import "./spotlight.css"
 
 export type Actions = {
+  attempts: Control["attempts"]
   inspect: (id: string) => void
   act: (action: Action, trace: Trace) => void
   busy: boolean
@@ -15,120 +18,175 @@ type Props = Actions & {
   move: (index: number) => void
 }
 
-function Fan() {
+function AttemptRow({ entry, position }: { entry: Entry; position: number }) {
+  const { attempt, message, status } = entry
+  // Older activity measured the entire dispatch, including sleep. Only the
+  // explicit 503 events introduced with Request path timed a single response.
+  const legacyDecline = !attempt && message.startsWith("CRM 503.")
+  const latency = attempt?.latencyMs ?? (legacyDecline ? entry.duration : undefined)
+  const code = attempt?.httpStatus ?? (legacyDecline ? 503 : undefined)
+  const at = new Date(attempt?.sentAt ?? entry.at).toISOString()
+  const backoff = attempt?.backoffMs
   return (
-    <svg
-      className="fan"
-      aria-hidden="true"
-      viewBox="0 0 720 280"
-      preserveAspectRatio="none"
-      fill="none"
-      stroke="#f08027"
-      strokeWidth=".85"
-    >
-      {Array.from({ length: 38 }, (_, i) => {
-        const angle = (i * Math.PI) / 37
-        const lift = 128 * Math.sin(angle)
-        const x = 460 + 86 * Math.cos(angle)
-        return (
-          <path
-            key={i}
-            d={`M0 140 H240 C380 140 ${x - 75} ${140 - lift} ${x} ${140 - lift}
-        C${x + 72} ${140 - lift} ${x + 72} ${140 + lift} ${x + 16} ${140 + lift}
-        C${x - 60} ${140 + lift} 480 140 720 140`}
-          />
-        )
-      })}
-    </svg>
+    <li>
+      <div className="attempt-id">
+        <strong>Attempt #{attempt?.number ?? position}</strong>
+        <time dateTime={at} title={at}>
+          {at.slice(11, 23)} UTC
+        </time>
+      </div>
+      <div className="attempt-detail">
+        <div className="attempt-path">
+          Gateway ledger <span>→</span> <code>CRM_SERVICE</code> <span>→</span> Mock CRM
+        </div>
+        <p>{message}</p>
+      </div>
+      <div>
+        <small>Status</small>
+        <span className="response-code" data-ok={code !== undefined && code < 300}>
+          {code
+            ? "HTTP " + code
+            : status === "started"
+              ? "In flight"
+              : attempt
+                ? "No response"
+                : labels[status]}
+        </span>
+      </div>
+      <div>
+        <small>Latency</small>
+        {status === "started" ? "Pending" : latency === undefined ? "No latency recorded" : latency + " ms"}
+      </div>
+      <div>
+        <small>Backoff</small>
+        {backoff !== undefined
+          ? backoff + " ms"
+          : status === "started"
+            ? "Pending"
+            : status === "retry"
+              ? "Not recorded"
+              : "None scheduled"}
+      </div>
+    </li>
   )
 }
 
-export function Spotlight({ trace, name, index, count, move, act, busy, inspect }: Props) {
+// The live snapshot is capped at 500 events. Fetch earlier rows only if
+// the selected trace crosses that boundary, and keep appending SSE updates.
+function useAttempts(trace: Trace, load: Control["attempts"]) {
+  const recent = trace.entries.filter(
+    (e) => e.stage === "crm" && (e.status !== "started" || (e === trace.latest && e.attempt)),
+  )
+  const first = recent[0]
+  const clipped =
+    first &&
+    (first.attempt
+      ? first.attempt.number > 1
+      : !trace.entries.some((e) => e.stage === "crm" && e.status === "started"))
+  const [earlier, setEarlier] = useState<readonly Entry[]>()
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    if (!clipped) return
+    let cancelled = false
+    load(trace.id).then(
+      (result) => {
+        if (!cancelled) setEarlier(result)
+      },
+      () => {
+        if (!cancelled) setError(true)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [trace.id, clipped, load])
+  const rows = earlier && first ? [...earlier.filter((e) => e.id < first.id), ...recent] : recent
+  return { rows, missing: clipped && !earlier, error }
+}
+
+export function Spotlight({ trace, name, index, count, move, act, busy, inspect, attempts }: Props) {
   const { latest, status } = trace
-  const sent = dispatched(trace)
-  const rejected = sent && (status === "retry" || status === "failed")
-  const confirmed = latest.message.startsWith("CRM confirmed")
-  const timing =
-    rejected && latest.message.startsWith("CRM 503") ? latency(latest.duration).split(" ") : ["—"]
-  const title =
-    status === "retry" ? "Watch the retry" : status === "failed" ? "Inspect the failure" : "Verify the write"
-  const evidence = rejected
-    ? "The private Mock CRM Worker returned 503 and declined the write."
-    : confirmed
-      ? "The CRM accepted the write, but the ledger couldn't save the result."
-      : sent
-        ? "Acceptance unknown. Reconcile against the private CRM before sending another booking."
-        : "The gateway couldn't verify this claim. No CRM dispatch was recorded."
+  const { rows, missing, error } = useAttempts(trace, attempts)
+  const list = useRef<HTMLOListElement>(null)
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [rows.length])
+  const total = rows.at(-1)?.attempt?.number ?? rows.length
+  const retryable = status === "failed" && !!latest.retryRevision
+  const note =
+    !rows.length && status === "failed"
+      ? "No write was dispatched."
+      : status === "unknown"
+        ? latest.message.startsWith("CRM confirmed")
+          ? "CRM accepted the write. Reconcile the ledger."
+          : "Acceptance unknown. Reconcile before retrying."
+        : status === "failed"
+          ? retryable
+            ? "CRM declined the write. Retry uses the original booking."
+            : "The original retry input isn't available."
+          : status === "succeeded"
+            ? "CRM confirmed the booking."
+            : "The gateway is processing this booking."
   return (
     <section className="spotlight" aria-label="Retry spotlight">
-      <div className="signal">
-        <div className="spot-head">
-          <RefreshCw size={17} />
-          <strong>{name}</strong>
-          <code>{trace.id.slice(0, 10)}</code>
-          {count > 1 && (
-            <div>
-              <button aria-label="Previous issue" onClick={() => move((index + count - 1) % count)}>
-                <ChevronLeft size={16} />
-              </button>
-              {index + 1} / {count}
-              <button aria-label="Next issue" onClick={() => move((index + 1) % count)}>
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          )}
+      <div className="spot-head">
+        <div className="booking-id">
+          <h2>{name}</h2>
+          <div>
+            Booking <code title={latest.key}>{latest.key.slice(0, 12)}</code> · Trace{" "}
+            <code title={trace.id}>{trace.id.slice(0, 10)}</code>
+          </div>
         </div>
-        <Fan />
-        <div className="timing">
-          <strong>
-            {timing[0]} <span>{timing[1]}</span>
-          </strong>
-          CRM response time
-        </div>
-        <div className="axis">
-          <span>Gateway ledger</span>
-          <span>Service Binding</span>
-          <strong>{rejected ? "CRM 503" : labels[status]}</strong>
-        </div>
+        <span className={"status " + status}>{labels[status]}</span>
+        <strong>
+          {missing
+            ? error
+              ? "History unavailable"
+              : "Loading history"
+            : total + " " + (total === 1 ? "attempt" : "attempts")}
+        </strong>
+        <nav aria-label="Bookings needing attention">
+          <button
+            disabled={count < 2}
+            aria-label="Previous issue"
+            onClick={() => move((index + count - 1) % count)}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          {index + 1} / {count}
+          <button disabled={count < 2} aria-label="Next issue" onClick={() => move((index + 1) % count)}>
+            <ChevronRight size={16} />
+          </button>
+        </nav>
+        <button className="primary" disabled={busy || !retryable} onClick={() => act("retry", trace)}>
+          Retry now
+        </button>
       </div>
-      <div className="next">
-        <b>Retry spotlight</b>
-        <h2>{title}</h2>
-        <p>{evidence}</p>
-        <dl>
-          <div>
-            <dt>Gateway ledger</dt>
-            <dd>{sent ? "Claimed" : "Unconfirmed"}</dd>
-          </div>
-          <div>
-            <dt>Service Binding</dt>
-            <dd>{rejected || confirmed ? "Reached CRM" : sent ? "Unconfirmed" : "Not dispatched"}</dd>
-          </div>
-          <div>
-            <dt>Retry / Failure</dt>
-            <dd>{labels[status]}</dd>
-          </div>
-        </dl>
-        <div className="trace-actions">
-          <button className="primary" onClick={() => inspect(trace.id)}>
-            Inspect trace
-          </button>
-          <button
-            className="button"
-            disabled={busy || !latest.key || !sent || status !== "failed"}
-            title="Read the saved result without resending the write"
-            onClick={() => act("replay", trace)}
-          >
-            Replay
-          </button>
-          <button
-            className="button"
-            disabled={busy || !latest.key || status !== "unknown"}
-            onClick={() => act("reconcile", trace)}
-          >
-            Reconcile
-          </button>
-        </div>
+      <ol ref={list} aria-label="CRM attempts">
+        {missing && <li>{error ? "Could not load earlier attempts." : "Loading earlier attempts…"}</li>}
+        {!missing && rows.map((entry, i) => <AttemptRow key={entry.id} entry={entry} position={i + 1} />)}
+        {!rows.length && <li>No CRM attempt recorded. {latest.message}</li>}
+      </ol>
+      <div className="spot-actions">
+        <span>{note}</span>
+        <button className="button" onClick={() => inspect(trace.id)}>
+          Inspect trace
+        </button>
+        <button
+          className="button"
+          disabled={busy || !latest.key || !rows.length || status !== "failed"}
+          title="Read the saved result without resending the write"
+          onClick={() => act("replay", trace)}
+        >
+          Replay
+        </button>
+        <button
+          className="button"
+          disabled={busy || !latest.key || status !== "unknown"}
+          onClick={() => act("reconcile", trace)}
+        >
+          Reconcile
+        </button>
       </div>
     </section>
   )

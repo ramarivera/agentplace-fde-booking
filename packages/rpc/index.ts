@@ -14,10 +14,14 @@ export const Control = RpcGroup.make(
   Rpc.make("History", {
     payload: {
       scope: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
-      operation: Schema.Literals(["reconcile", "replay", "conflict"]),
+      operation: Schema.Union([
+        Schema.Literals(["reconcile", "replay", "conflict"]),
+        Schema.Struct({ retry: Schema.String }),
+      ]),
     },
     success: ResultSchema,
   }),
+  Rpc.make("Attempts", { payload: { traceId: Schema.String }, success: Schema.Array(ActivitySchema) }),
   Rpc.make("Snapshot", { success: Snapshot }),
   Rpc.make("Configure", { payload: PatchSchema, success: ChaosSchema }),
 )

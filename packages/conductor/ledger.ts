@@ -1,4 +1,5 @@
 import { Deferred, Effect } from "effect"
+import type { Booking } from "../domain/index.ts"
 import type { CrmRecord, Outcome } from "./booking.ts"
 
 type Row = {
@@ -15,7 +16,10 @@ type Admission =
   | { kind: "conflict" }
   | { kind: "missing" }
 
-export function makeLedger(sql: SqlStorage) {
+export type RetryInput = { booking: Booking; traceId: string; revision: string; attempts: number }
+
+export function makeLedger(storage: DurableObjectStorage) {
+  const { sql, kv } = storage
   const active = new Map<string, Deferred.Deferred<Outcome>>()
   let initialized = false
 
@@ -61,25 +65,50 @@ export function makeLedger(sql: SqlStorage) {
     return { kind: "existing", row }
   }
 
-  function store(scope: string, outcome: Outcome) {
+  // Only a definitive refusal retains a private input. Consume its revision
+  // together with the SQL claim so a stale tab cannot start another write.
+  function retry(scope: string, revision: string) {
+    const input = kv.get<RetryInput>("retry:" + scope)
+    if (!input || input.revision !== revision || active.has(scope)) return
+    const row = storage.transactionSync(() => {
+      const [claimed] = sql
+        .exec<{ fingerprint: string }>(
+          "UPDATE booking_ledger SET state='claimed' WHERE scope=? AND state='failed' RETURNING fingerprint",
+          scope,
+        )
+        .toArray()
+      if (claimed) kv.delete("retry:" + scope)
+      return claimed
+    })
+    if (!row) return
+    const done = Deferred.makeUnsafe<Outcome>()
+    active.set(scope, done)
+    return { input, owner: { kind: "owner" as const, fingerprint: row.fingerprint, done } }
+  }
+
+  function store(scope: string, outcome: Outcome, retryInput?: RetryInput) {
     const record = outcome.state === "succeeded" ? JSON.stringify(outcome.record) : null
     // A concurrent unsuccessful lookup must never overwrite confirmed evidence.
-    sql.exec(
-      `UPDATE booking_ledger SET state = ?, record = ?
+    storage.transactionSync(() => {
+      const update = sql.exec(
+        `UPDATE booking_ledger SET state = ?, record = ?
        WHERE scope = ? AND state IN ('claimed', 'unknown')`,
-      outcome.state,
-      record,
-      scope,
-    )
+        outcome.state,
+        record,
+        scope,
+      )
+      if (retryInput && update.rowsWritten) kv.put("retry:" + scope, retryInput)
+    })
   }
 
   return {
+    retry,
     admit: Effect.fn("BookingLedger.admit")(
       (scope: string, fingerprint: string | undefined, service: string) =>
         Effect.try(() => admit(scope, fingerprint, service)),
     ),
-    store: Effect.fn("BookingLedger.store")((scope: string, outcome: Outcome) =>
-      Effect.try(() => store(scope, outcome)),
+    store: Effect.fn("BookingLedger.store")((scope: string, outcome: Outcome, retryInput?: RetryInput) =>
+      Effect.try(() => store(scope, outcome, retryInput)),
     ),
     release(scope: string) {
       active.delete(scope)

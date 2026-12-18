@@ -88,7 +88,11 @@ export function Flow({
   const [spot, setSpot] = useState("")
   const bookings = traces.filter(bookingRequest)
   const group = (id: string) => bookings.filter((t) => matches(t, id))
-  const attention = group("attention")
+  const issueCount = group("attention").length
+  // Keep the selected manual retry visible through its final response.
+  const attention = bookings.filter(
+    (t) => matches(t, "attention") || (t.id === spot && t.entries.some((e) => e.retryRevision)),
+  )
   const target = attention.find((t) => t.id === spot)
   const current = target ?? attention[0]
   const serviceName = (t: Trace) => services.find((s) => s.slug === t.latest.service)?.name ?? "Booking"
@@ -104,13 +108,13 @@ export function Flow({
       synced.length +
       " synced" +
       (synced.length ? " · " + percentile(synced.map((t) => t.duration)) + " p95" : ""),
-    attention: attention.length === 1 ? "1 needs attention" : attention.length + " need attention",
+    attention: issueCount === 1 ? "1 needs attention" : issueCount + " need attention",
   }
   const metrics = [
     ["source", bookings.length === 1 ? "request" : "requests"],
     ["synced", "synced"],
     ["cache", cached.length === 1 ? "duplicate blocked" : "duplicates blocked"],
-    ["attention", attention.length === 1 ? "needs attention" : "need attention"],
+    ["attention", issueCount === 1 ? "needs attention" : "need attention"],
     ["pending", "in flight"],
     ["blocked", "rejected"],
   ] as const
@@ -231,6 +235,7 @@ export function Flow({
           <p className="caption">Cached replies stop at the ledger. No CRM writes.</p>
           {target && (
             <Spotlight
+              key={target.id}
               {...actions}
               trace={target}
               name={serviceName(target)}

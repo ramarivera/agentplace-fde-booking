@@ -112,7 +112,11 @@ function Dashboard({ control }: { control: Control }) {
     changeStatus("")
     void perform(() => run(action, slug, key))
   }
-  const act = (action: Action, trace: Trace) => send(action, trace.latest.service, trace.latest.key)
+  const act = (action: Action, trace: Trace) => {
+    if (action === "retry") {
+      void perform(() => run(action, trace.latest.service, trace.latest.key, trace.latest.retryRevision))
+    } else send(action, trace.latest.service, trace.latest.key)
+  }
   const faults = Object.values(chaos).filter(Boolean).length
 
   return (
@@ -157,6 +161,7 @@ function Dashboard({ control }: { control: Control }) {
           </div>
         )}
         <Flow
+          attempts={control.attempts}
           services={services}
           traces={filtered}
           allTraces={traces}
