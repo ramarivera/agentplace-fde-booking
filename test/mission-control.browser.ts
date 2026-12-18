@@ -1,4 +1,4 @@
-import { verifyGeometry, verifyUnlock, verifyIdle } from "./control-interactions.ts"
+import { verifyRosettes, verifyGeometry, verifyUnlock, verifyIdle } from "./control-interactions.ts"
 import { Miniflare } from "miniflare"
 import { workers } from "./workers.ts"
 import { chromium } from "playwright"
@@ -20,7 +20,8 @@ try {
   await verifyUnlock(page)
   await page.getByRole("button", { name: "New booking" }).click()
   await page.getByRole("button", { name: "Send booking" }).click()
-  await page.locator("tbody tr").first().waitFor()
+  await page.locator("tbody tr").first().getByText("Succeeded").waitFor()
+  await verifyRosettes(page)
   const rpc = controlClient(base + "/rpc", "test-operator")
   const submit = (i: number, key: string) =>
     rpc((c) =>
@@ -111,7 +112,7 @@ try {
   await verifyGeometry(page)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.deepEqual(errors, [])
-  console.log("Mission Control passed desktop, mobile, motion, and replay checks")
+  console.log("Mission Control passed desktop, mobile, rosette, beam motion, and replay checks")
 } finally {
   await browser.close()
   await mf.dispose()

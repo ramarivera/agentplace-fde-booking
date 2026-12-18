@@ -17,20 +17,35 @@ import { destination, percentile, running, stages, visits, type Control, type Tr
 
 const icons = [ListChecks, Database, Archive, Send, RefreshCcw, CircleDashed, ScanSearch]
 
-function Rosette({ count, total }: { count: number; total: number }) {
-  const spokes = count ? Math.max(1, Math.round((count / total) * 20)) : 0
+const spokeCount = 16
+
+function Rosette({ count, total, active }: { count: number; total: number; active: boolean }) {
+  const filled = count ? Math.max(1, Math.round((count / total) * spokeCount)) : 0
   return (
-    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-      {Array.from({ length: 20 }, (_, i) => (
-        <path
-          key={i}
-          d="M13 1.6v5.5"
-          strokeWidth="1.85"
-          strokeLinecap="round"
-          stroke={i < spokes ? "currentColor" : "#DEE1E9"}
-          transform={`rotate(${i * 18} 13 13)`}
-        />
-      ))}
+    <svg
+      className="rosette"
+      width="26"
+      height="26"
+      viewBox="0 0 26 26"
+      aria-hidden="true"
+      data-traffic={count > 0}
+      data-active={active}
+    >
+      <g>
+        {Array.from({ length: spokeCount }, (_, i) => (
+          <rect
+            key={i}
+            x="12"
+            y="0.75"
+            width="2"
+            height="7.25"
+            rx="1"
+            fill={i < filled ? "currentColor" : "#B8BFCD"}
+            opacity={i < filled ? 1 : 0.45}
+            transform={`rotate(${(i * 360) / spokeCount} 13 13)`}
+          />
+        ))}
+      </g>
     </svg>
   )
 }
@@ -118,7 +133,7 @@ export function Flow({ children, allTraces, services, traces, connected, filter,
         <div className="queues">
           {queues.map(({ service, count, active, unknown }) => (
             <button key={service.slug} className="queue" {...highlight(service.slug)}>
-              <Rosette count={count} total={max} />
+              <Rosette count={count} total={max} active={active > 0} />
               <span className="queue-name">{service.name}</span>
               <strong>{count}</strong>
               <span className="queue-meta">

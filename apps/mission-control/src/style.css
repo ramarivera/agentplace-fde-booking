@@ -24,7 +24,7 @@ button, .select, tbody tr {
 button:enabled:active { scale: .975 }
 .queue:enabled:active, .stage:enabled:active { scale: .994 }
 .queue:hover { box-shadow: 0 2px 6px #191b210b }
-.stage-icon, .bar span, .queue path { transition: background-color 140ms, width 180ms ease-out, stroke 140ms }
+.stage-icon, .bar span { transition: background-color 140ms, width 180ms ease-out }
 .stage:hover .stage-icon { background-color: color-mix(in srgb, var(--hue) 15%, white) }
 button, input, select, code, .summary, .stage-count, .queue-meta, .span, table { font-variant-numeric: tabular-nums }
 button:disabled { opacity: .5; cursor: default }
@@ -144,7 +144,16 @@ header { border-bottom: 1px solid var(--line) }
   margin-block: 5px;
 }
 .queue:hover, .queue[aria-pressed=true] { background: #F5F7FC; border-color: #cdd1e0 }
-.queue > svg { grid-row: 1 / 3; color: #686e86 }
+.rosette { grid-row: 1 / 3; color: #686e86; transition: color 160ms ease-out }
+.rosette[data-active=true] { color: var(--accent) }
+.rosette rect { transition: fill 180ms ease-out, opacity 180ms ease-out }
+@keyframes rotate-queue { to { transform: rotate(1turn) } }
+@media (prefers-reduced-motion: no-preference) {
+  .rosette[data-traffic=true] > g {
+    transform-origin: center;
+    animation: rotate-queue 18s linear infinite;
+  }
+}
 .queue-name, .stage-name { font-weight: 550; letter-spacing: -.018em; line-height: 1.25 }
 .queue strong { font-size: 14px; text-align: right }
 .queue-meta { grid-column: 2 / -1; display: flex; align-items: center; gap: 9px; color: var(--secondary); font-size: 11.5px }
