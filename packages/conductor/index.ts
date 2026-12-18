@@ -29,10 +29,10 @@ function activity(emit: Emit, traceId: string, service: string) {
   const context = { traceId, service, key: "" }
   function start(stage: Stage, message: string) {
     const startTime = Date.now()
-    const publish = (status: Status, message: string) => {
+    const publish = (status: Status, message: string, elapsed?: number) => {
       const at = Date.now()
       try {
-        emit({ ...context, stage, status, message, at, duration: at - startTime })
+        emit({ ...context, stage, status, message, at, duration: elapsed ?? at - startTime })
       } catch {
         // A broken stream must not change the durable result or strand joiners.
         console.error("Could not append booking activity", traceId, stage, status)
@@ -181,19 +181,26 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
           const finish = booking
             ? start("crm", "Creating the CRM record")
             : start("reconcile", "Looking up the CRM record")
-          const outcome = yield* requestCrm(crm, scope, expected, booking, () =>
-            finish("retry", "CRM declined the attempt. Retrying."),
-          )
+          let lastDecline: number | undefined
+          const outcome = yield* requestCrm(crm, scope, expected, booking, (duration, retry) => {
+            lastDecline = duration
+            if (retry) finish("retry", "CRM 503. Write declined. Retrying.", duration)
+          })
           const stored = yield* Effect.option(ledger.store(scope, outcome))
           if (Option.isNone(stored)) {
-            finish("unknown", "Could not persist the outcome")
+            finish(
+              "unknown",
+              outcome.state === "succeeded"
+                ? "CRM confirmed the booking. Could not persist the outcome"
+                : "Could not persist the outcome",
+            )
             return { state: "unknown" }
           }
           if (outcome.state === "succeeded") {
             if (booking) finish("succeeded", "CRM confirmed the booking")
             else finish("reconciled", "Confirmed the original CRM record")
           } else if (outcome.state === "failed") {
-            finish("failed", "CRM declined all attempts")
+            finish("failed", "CRM 503. Write declined on all attempts.", lastDecline)
           } else {
             finish("unknown", "Booking outcome remains unconfirmed")
           }

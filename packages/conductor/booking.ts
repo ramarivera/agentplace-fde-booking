@@ -85,10 +85,11 @@ export const requestCrm = Effect.fn("Booking.requestCrm")(function* (
   scope: string,
   expected: string,
   booking: Booking | undefined,
-  retry: () => void,
+  declined: (duration: number, retry: boolean) => void,
 ): Effect.fn.Return<Outcome> {
   const path = booking ? capabilities.submit.binding : capabilities.reconcile.binding
   for (let attempt = 0; ; attempt++) {
+    const sent = Date.now()
     const response = yield* Effect.tryPromise(() => crm(path, booking ? { scope, booking } : { scope })).pipe(
       Effect.option,
     )
@@ -99,8 +100,8 @@ export const requestCrm = Effect.fn("Booking.requestCrm")(function* (
       if (!booking || res.status !== 503 || res.headers.get("x-not-accepted") !== "true") {
         return { state: "unknown" }
       }
+      declined(Date.now() - sent, attempt < 2)
       if (attempt === 2) return { state: "failed" }
-      retry()
       yield* Effect.sleep(50 * 2 ** attempt)
       continue
     }

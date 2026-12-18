@@ -41,9 +41,7 @@ export async function verifyUnlock(page: Page) {
 
 export async function verifyIdle(page: Page) {
   await page.waitForFunction(
-    () =>
-      document.querySelector(".metric.started strong")?.textContent === "0" &&
-      !document.querySelector("[data-beam]"),
+    () => !document.querySelector(".metric.pending") && !document.querySelector("[data-beam]"),
   )
   const particles = () =>
     page.locator("[data-particle]").evaluateAll((dots) =>
@@ -55,8 +53,8 @@ export async function verifyIdle(page: Page) {
     )
   await page.waitForTimeout(200)
   const before = await particles()
-  assert.ok(before.length > 5)
-  const visible = await page.locator(".beams [data-center]").evaluateAll(
+  assert.equal(before.length, 5)
+  const visible = await page.locator(".beams g:has(> [data-particle]) [data-center]").evaluateAll(
     (paths) =>
       paths.filter((path) => {
         const ribbon = path.parentElement!
@@ -122,8 +120,9 @@ export async function verifyGeometry(page: Page) {
       await stable("clear " + selector)
     }
   }
-  await page.locator(".metric.started").click()
-  await stable("in-flight filter")
+  await page.locator(".metric.synced").click()
+  await stable("synced filter")
+  await page.locator(".metric.synced").click()
   await page.getByLabel("Filter by status").selectOption("reconciled")
   await stable("status dropdown")
   await page.getByLabel("Filter by status").selectOption("")

@@ -1,19 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
-import { ChevronDown, LockKeyhole, ListFilter, Plus, SlidersHorizontal, X } from "lucide-react"
+import { LockKeyhole, Plus, SlidersHorizontal, X } from "lucide-react"
 import { useControl } from "./client"
 import { Flow } from "./Flow"
 import { Requests } from "./Requests"
-import {
-  groupHistory,
-  labels,
-  running,
-  stages,
-  visits,
-  type Action,
-  type Control,
-  type Trace,
-} from "./history"
+import { groupHistory, matches, type Action, type Control, type Trace } from "./history"
 import "./style.css"
 
 function App() {
@@ -92,20 +83,13 @@ function Dashboard({ control }: { control: Control }) {
   }
   const [failure, setFailure] = useState("")
   const [busy, setBusy] = useState(false)
-  const stage = stages.find((s) => s.id === filter)
-  const filtered = traces.filter((t) => !filter || (stage ? visits(t, stage) : t.latest.service === filter))
-  const rows = filtered.filter((t) => !status || (status === "started" ? running(t) : status === t.status))
+  const filtered = traces.filter((t) => !filter || t.latest.service === filter)
+  const rows = filtered.filter((t) => matches(t, status))
   const selected = rows.find((t) => t.id === selectedId)
-  const metrics = [
-    ["", "Requests", filtered.length],
-    ["started", "In flight", filtered.filter(running).length],
-    ["succeeded", "Succeeded", filtered.filter((t) => t.status === "succeeded").length],
-    ["unknown", "Unresolved", filtered.filter((t) => t.status === "unknown").length],
-  ] as const
-  const filterName = stage?.name || services.find((s) => s.slug === filter)?.name
   const changeFilter = (value: string) => {
     select("")
     updateFilter(value)
+    updateStatus("")
   }
   const changeStatus = (value: string) => {
     select("")
@@ -172,63 +156,25 @@ function Dashboard({ control }: { control: Control }) {
             )}
           </div>
         )}
-        <div className="overview">
-          <h1>Operations</h1>
-          <div className="metrics">
-            {metrics.map(([value, name, count]) => (
-              <button
-                key={name}
-                className={value ? "metric " + value : "metric"}
-                aria-pressed={status === value}
-                onClick={() => changeStatus(value === status ? "" : value)}
-              >
-                {value && <i />}
-                {name}
-                <strong>{count}</strong>
-              </button>
-            ))}
-          </div>
-          <label className="select">
-            <ListFilter size={15} />
-            {labels[status] || "All statuses"}
-            <ChevronDown size={13} />
-            <select
-              aria-label="Filter by status"
-              value={status}
-              onChange={(e) => changeStatus(e.target.value)}
-            >
-              <option value="">All statuses</option>
-              {Object.entries(labels).map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
         <Flow
           services={services}
-          traces={selected ? [selected] : rows}
+          traces={filtered}
+          allTraces={traces}
           connected={connected}
           filter={filter}
           setFilter={changeFilter}
-          allTraces={traces}
-        >
-          <div className="picks">
-            {filterName && (
-              <button onClick={() => changeFilter("")}>
-                <span>{filterName}</span>
-                <X size={13} />
-              </button>
-            )}
-            {selected && (
-              <button onClick={() => select("")}>
-                <span>Trace {selected.id.slice(0, 12)}</span>
-                <X size={13} />
-              </button>
-            )}
-          </div>
-        </Flow>
+          hop={status}
+          setHop={changeStatus}
+          act={act}
+          busy={busy}
+          inspect={(id) => {
+            updateStatus("")
+            select(id)
+            requestAnimationFrame(() =>
+              document.querySelector(".inspector")?.scrollIntoView({ block: "nearest" }),
+            )
+          }}
+        />
         <Requests
           traces={rows}
           services={services}

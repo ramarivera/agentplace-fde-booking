@@ -1,21 +1,8 @@
-import { useState, type ReactNode, type CSSProperties } from "react"
-import {
-  Archive,
-  ArrowDownWideNarrow,
-  ChevronDown,
-  CircleDashed,
-  Database,
-  ListChecks,
-  RefreshCcw,
-  ScanSearch,
-  Send,
-  Timer,
-  Workflow,
-} from "lucide-react"
-import { Beams } from "./Beams"
-import { destination, percentile, running, stages, visits, type Control, type Trace } from "./history"
-
-const icons = [ListChecks, Database, Archive, Send, RefreshCcw, CircleDashed, ScanSearch]
+import { useState, type CSSProperties } from "react"
+import { Archive, ArrowRight, Check, Cloud, Database, RefreshCw, Server, Zap, X } from "lucide-react"
+import { Beams, compact, nodes, type Hop } from "./Beams"
+import { bookingRequest, dispatched, running, matches, percentile, type Control, type Trace } from "./history"
+import { Spotlight, type Actions } from "./Spotlight"
 
 const spokeCount = 16
 
@@ -50,165 +37,260 @@ function Rosette({ count, total, active }: { count: number; total: number; activ
   )
 }
 
-type Props = {
-  children: ReactNode
+type Props = Actions & {
   allTraces: Trace[]
   services: Control["services"]
   traces: Trace[]
   connected: boolean
   filter: string
   setFilter: (filter: string) => void
+  hop: string
+  setHop: (hop: string) => void
 }
 
-export function Flow({ children, allTraces, services, traces, connected, filter, setFilter }: Props) {
-  const [sort, setSort] = useState("Catalog order")
+const icons = {
+  source: Zap,
+  ledger: Database,
+  cache: Archive,
+  crm: Server,
+  synced: Check,
+  attention: RefreshCw,
+}
+const hops = Object.keys(nodes) as Hop[]
+const names = {
+  source: "Agentplace Luna",
+  ledger: "Gateway ledger",
+  cache: "Replay cache",
+  crm: "Mock CRM",
+  synced: "Synced to CRM",
+  attention: "Retry / Failure",
+}
+const branches = [
+  ["source", "ledger"],
+  ["ledger", "cache"],
+  ["ledger", "crm"],
+  ["crm", "synced"],
+  ["crm", "attention"],
+] as const
+
+export function Flow({
+  services,
+  traces,
+  allTraces,
+  connected,
+  filter,
+  setFilter,
+  hop,
+  setHop,
+  ...actions
+}: Props) {
   const [hover, setHover] = useState("")
-  const queues = services.map((service) => {
-    const requests = traces.filter((t) => t.latest.service === service.slug)
-    const active = requests.filter(running).length
-    const unknown = requests.filter((t) => t.status === "unknown").length
-    return { service, count: requests.length, active, unknown }
-  })
-  // Filtering should not move the clicked queue away from the pointer.
-  if (sort !== "Catalog order") {
-    const totals = new Map<string, number>()
-    for (const trace of allTraces) {
-      if (sort === "Most active" && !running(trace)) continue
-      const slug = trace.latest.service
-      totals.set(slug, (totals.get(slug) ?? 0) + 1)
-    }
-    queues.sort((a, b) => (totals.get(b.service.slug) ?? 0) - (totals.get(a.service.slug) ?? 0))
+  const [spot, setSpot] = useState("")
+  const bookings = traces.filter(bookingRequest)
+  const group = (id: string) => bookings.filter((t) => matches(t, id))
+  const attention = group("attention")
+  const target = attention.find((t) => t.id === spot)
+  const current = target ?? attention[0]
+  const serviceName = (t: Trace) => services.find((s) => s.slug === t.latest.service)?.name ?? "Booking"
+  const synced = group("synced")
+  const cached = group("cache")
+  const crm = group("crm")
+  const details = {
+    source: bookings.length + " received",
+    ledger: group("ledger").length + " checked",
+    cache: cached.length + " blocked · 0 writes",
+    crm: crm.length + " dispatched",
+    synced:
+      synced.length +
+      " synced" +
+      (synced.length ? " · " + percentile(synced.map((t) => t.duration)) + " p95" : ""),
+    attention: attention.length === 1 ? "1 needs attention" : attention.length + " need attention",
   }
-  const max = Math.max(1, ...queues.map((q) => q.count))
-  const highlight = (id: string) => ({
-    onMouseEnter: () => setHover(id),
-    onMouseLeave: () => setHover(""),
-    onFocus: () => setHover(id),
-    onBlur: () => setHover(""),
-    onClick: () => setFilter(filter === id ? "" : id),
-    "aria-pressed": filter === id,
+  const metrics = [
+    ["source", bookings.length === 1 ? "request" : "requests"],
+    ["synced", "synced"],
+    ["cache", cached.length === 1 ? "duplicate blocked" : "duplicates blocked"],
+    ["attention", attention.length === 1 ? "needs attention" : "need attention"],
+    ["pending", "in flight"],
+    ["blocked", "rejected"],
+  ] as const
+  const routes = branches.map(([from, to]) => {
+    const requests = group(to).filter((t) => from !== "crm" || dispatched(t))
+    return { from, to, count: requests.length, active: connected && requests.some(running) }
   })
-  const finished = traces.filter((t) => !running(t))
-  const created = finished.filter((t) => t.latest.stage === "crm" && t.status === "succeeded").length
-  const replayed = finished.filter((t) => t.status === "replayed").length
+  const toggle = (id: string) => {
+    setSpot("")
+    setHop(hop === id ? "" : id)
+  }
+  const queues = services.map((service) => ({
+    service,
+    requests: allTraces.filter((t) => bookingRequest(t) && t.latest.service === service.slug),
+  }))
+  const max = Math.max(1, ...queues.map((q) => q.requests.length))
+  const showRetry = () => {
+    if (current) {
+      setHover("")
+      setSpot(current.id)
+      setHop("attention")
+    }
+  }
   return (
-    <section aria-label="Booking flow" className="flow">
-      <div className="map-bar">
-        <div className="section-title">
-          <Workflow size={16} />
-          <h2>Booking flow</h2>
+    <section className="flow" aria-label="Request path">
+      <div className="overview">
+        <div>
+          <h1>Request path</h1>
+          <p>Follow the handoff from Agentplace Luna to the private CRM.</p>
         </div>
-        {children}
-        <div className="legend">
-          <span>
-            <i className="moving" />
-            In flight
-          </span>
-          <span>
-            <i className="waiting" />
-            Waiting
-          </span>
-          <span>
-            <i />
-            Recent
-          </span>
-        </div>
-        <label className="select">
-          <ArrowDownWideNarrow size={14} />
-          {sort}
-          <ChevronDown size={13} />
-          <select aria-label="Sort service queues" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {["Catalog order", "Most requests", "Most active"].map((option) => (
-              <option key={option}>{option}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="map-head">
-        <span>Service queues</span>
-        <span>Destinations</span>
-        <span>Requests</span>
-      </div>
-      <div className="map">
-        <div className="queues">
-          {queues.map(({ service, count, active, unknown }) => (
-            <button key={service.slug} className="queue" {...highlight(service.slug)}>
-              <Rosette count={count} total={max} active={active > 0} />
-              <span className="queue-name">{service.name}</span>
-              <strong>{count}</strong>
-              <span className="queue-meta">
-                <span>{active} in flight</span>
-                <span>{unknown} unresolved</span>
-              </span>
-              <span className="bar">
-                <span style={{ width: (count / max) * 100 + "%" }} />
-              </span>
-            </button>
-          ))}
-        </div>
-        <Beams
-          services={queues.map((q) => q.service)}
-          traces={traces}
-          focus={hover || filter}
-          live={connected}
-        />
-        <div className="stages">
-          {stages.map((stage, i) => {
-            const Icon = icons[i]!
-            const requests = traces.filter((t) => visits(t, stage))
-            const current = requests.filter(
-              (t) => destination(t.latest) === stage.id && (running(t) || t.status === "unknown"),
-            ).length
-            const times = requests.flatMap((t) =>
-              t.entries
-                .filter(
-                  (e) => (e.stage === stage.id || destination(e) === stage.id) && e.status !== "started",
-                )
-                .map((e) => e.duration),
-            )
+        <div className="metrics">
+          {metrics.map(([id, label]) => {
+            const count = group(id).length
+            if (!count && (id === "blocked" || id === "pending")) return null
             return (
               <button
-                key={stage.id}
-                className="stage"
-                style={{ "--hue": stage.color } as CSSProperties}
-                {...highlight(stage.id)}
+                key={id}
+                className={"metric " + id}
+                aria-pressed={hop === id}
+                onClick={() => toggle(id)}
               >
-                <span className="stage-icon">
-                  <Icon size={17} strokeWidth={2} />
-                </span>
-                <span className="stage-name">
-                  {stage.name}
-                  <small>{stage.detail}</small>
-                </span>
-                <span className="stage-count">
-                  {requests.length}
-                  <small>
-                    {current
-                      ? current + (["unknown", "retry"].includes(stage.id) ? " waiting" : " active")
-                      : times.length
-                        ? percentile(times) + " p95"
-                        : "Idle"}
-                  </small>
-                </span>
+                {id !== "source" && <i />}
+                <strong>{count}</strong> {label}
               </button>
             )
           })}
         </div>
       </div>
-      <div className="summary">
-        <span>
-          <strong>{services.length}</strong> services
-        </span>
-        <span>
-          <strong>{created}</strong> CRM successes
-        </span>
-        <span>
-          <strong>{replayed}</strong> {replayed === 1 ? "replay" : "replays"}
-        </span>
-        <span>
-          <Timer size={14} />
-          p95 duration <strong>{percentile(finished.map((t) => t.duration))}</strong>
-        </span>
+      <div className="canvas">
+        <div className="map-bar">
+          <b>Gateway Worker</b>
+          <div className="picks">
+            {filter && (
+              <button
+                onClick={() => {
+                  setFilter("")
+                  setSpot("")
+                }}
+              >
+                {services.find((s) => s.slug === filter)?.name}
+                <X size={12} />
+              </button>
+            )}
+            {hop && (
+              <button onClick={() => toggle(hop)}>
+                {names[hop as Hop] ?? metrics.find(([id]) => id === hop)?.[1]}
+                <X size={12} />
+              </button>
+            )}
+            {!filter && !hop && <span>Select a hop to see its requests</span>}
+          </div>
+          <b>Private Mock CRM Worker</b>
+        </div>
+        <div className="map">
+          <div className="boundary">
+            <span>
+              <Cloud size={15} />
+              Cloudflare Service Binding <code>CRM_SERVICE</code>
+            </span>
+          </div>
+          <Beams routes={routes} focus={hover || hop} />
+          <span className="tag incoming">{bookings.length} in</span>
+          <span className="tag cached">{cached.length} cached</span>
+          <span className="tag sent">{crm.length} to CRM</span>
+          {hops.map((id) => {
+            const [x, y, color] = nodes[id]
+            const [cx, cy] = compact[id]
+            const Icon = icons[id]
+            return (
+              <button
+                key={id}
+                data-hop={id}
+                className="stage"
+                aria-pressed={hop === id}
+                style={
+                  {
+                    "--x": x + "%",
+                    "--y": y + "%",
+                    "--cx": cx + "%",
+                    "--cy": cy + "%",
+                    "--hue": id === "crm" ? "#c75d0b" : color,
+                  } as CSSProperties
+                }
+                onMouseEnter={() => setHover(id)}
+                onMouseLeave={() => setHover("")}
+                onFocus={() => setHover(id)}
+                onBlur={() => setHover("")}
+                onClick={() => (id === "attention" && current ? showRetry() : toggle(id))}
+              >
+                <span className="stage-icon">
+                  <Icon size={20} />
+                </span>
+                <strong>{names[id]}</strong>
+                <small>{details[id]}</small>
+              </button>
+            )
+          })}
+          <p className="caption">Cached replies stop at the ledger. No CRM writes.</p>
+          {target && (
+            <Spotlight
+              {...actions}
+              trace={target}
+              name={serviceName(target)}
+              index={attention.indexOf(target)}
+              count={attention.length}
+              move={(i) => setSpot(attention[i]!.id)}
+            />
+          )}
+        </div>
+        <div className="notice">
+          {current ? (
+            <>
+              <RefreshCw size={17} />
+              <strong>{serviceName(current)}</strong>
+              <span>{current.latest.message}</span>
+              <button
+                className="primary"
+                onClick={
+                  target
+                    ? () => {
+                        setSpot("")
+                        setHop("")
+                      }
+                    : showRetry
+                }
+              >
+                {target ? "Back to path" : "Inspect retry"}
+                <ArrowRight size={14} />
+              </button>
+            </>
+          ) : (
+            <>
+              <Check size={16} />
+              <strong>{bookings.length ? "No retries or failures" : "Waiting for requests"}</strong>
+              <span>
+                {bookings.length
+                  ? "Select a service below to narrow the path."
+                  : "Send a booking to see its path."}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+      <h2>Requests by service</h2>
+      <div className="queues">
+        {queues.map(({ service, requests }) => (
+          <button
+            key={service.slug}
+            className="queue"
+            aria-pressed={filter === service.slug}
+            onClick={() => {
+              setSpot("")
+              setFilter(filter === service.slug ? "" : service.slug)
+            }}
+          >
+            <Rosette count={requests.length} total={max} active={requests.some(running)} />
+            {service.name}
+            <strong>{requests.length}</strong>
+          </button>
+        ))}
       </div>
     </section>
   )

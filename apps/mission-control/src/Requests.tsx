@@ -28,23 +28,37 @@ type Props = {
 }
 
 export function Requests({ traces, services, selected, select, act, busy }: Props) {
+  const [status, setStatus] = useState("")
   const [query, search] = useState("")
   const [ascending, reverse] = useState(false)
   const name = (slug: string) =>
     services.find((service) => service.slug === slug)?.name || slug || "Unknown service"
-  const rows = traces.filter((t) =>
-    [t.id, t.latest.key, name(t.latest.service), t.status]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.toLowerCase().trim()),
+  const rows = traces.filter(
+    (t) =>
+      (!status || (status === "started" ? running(t) : status === t.status)) &&
+      [t.id, t.latest.key, name(t.latest.service), t.status]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase().trim()),
   )
   if (ascending) rows.reverse()
   return (
     <section className="requests">
       <div className="requests-bar">
         <h2>
-          Requests <span className="count">{rows.length}</span>
+          Traces <span className="count">{rows.length}</span>
         </h2>
+        <label className="select">
+          {labels[status] || "All statuses"} ▾
+          <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All statuses</option>
+            {Object.entries(labels).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="search">
           <Search size={14} />
           <input

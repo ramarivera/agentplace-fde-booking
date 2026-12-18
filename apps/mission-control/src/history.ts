@@ -67,14 +67,41 @@ export function groupHistory(events: Control["events"]): Trace[] {
   return Array.from(traces.values())
 }
 
-export function visits(trace: Trace, stage: Stage) {
-  return trace.entries.some((entry) => entry.stage === stage.id || destination(entry) === stage.id)
-}
-
 export function latency(value: number) {
   return value >= 1000 ? (value / 1000).toFixed(2) + " s" : Math.round(value) + " ms"
 }
 
 export function percentile(values: number[]) {
   return values.length ? latency(values.sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]!) : "—"
+}
+
+// A lookup supplies evidence for the original booking. Keep it in the waterfall
+// and request log, but don't count a second booking for the same write.
+export function bookingRequest(t: Trace) {
+  return t.latest.stage !== "reconcile"
+}
+
+export function dispatched(t: Trace) {
+  return t.entries.some((e) => e.stage === "crm")
+}
+
+export function outcome(t: Trace) {
+  if (
+    t.status === "replayed" ||
+    (t.latest.stage === "ledger" && t.latest.message === "Read the saved outcome")
+  )
+    return "cache"
+  if ((t.status === "succeeded" && dispatched(t)) || t.status === "reconciled") return "synced"
+  if (t.status === "retry" || t.status === "unknown" || t.status === "failed") return "attention"
+  if (t.status === "invalid" || t.status === "conflict") return "blocked"
+  return "pending"
+}
+
+export function matches(t: Trace, hop: string) {
+  if (!hop) return true
+  if (!bookingRequest(t)) return false
+  if (hop === "source") return true
+  if (hop === "ledger") return t.latest.stage !== "validation"
+  if (hop === "crm") return dispatched(t)
+  return outcome(t) === hop
 }

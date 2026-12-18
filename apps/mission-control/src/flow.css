@@ -1,0 +1,137 @@
+.flow { container-type:inline-size }
+.overview { height:124px; gap:20px; justify-content:space-between }
+.overview h1 { font-size:28px; font-weight:650 }
+.overview p, .caption, .next p, .timing, .axis, .spot-head code { color:var(--secondary) }
+.metrics { gap:3px; justify-content:flex-end; flex-wrap:wrap; max-width:800px }
+.metric { border-radius:7px; color:inherit; font-weight:550; gap:5px; font-size:13px; padding:7px 10px }
+.metric.source { background:#f4f5f8 }
+.metric.cache { --tone:#4e61eb }
+.metric.attention, .metric.blocked { --tone:#ed7817 }
+.metric.pending { --tone:#895cec }
+.metric[aria-pressed=true] { box-shadow:inset 0 0 0 1px #d6cff5 }
+.canvas { border:1px solid #dfe3eb; border-radius:16px; overflow:hidden; box-shadow:0 3px 12px #242b5504 }
+.map-bar, .notice, .spot-head, .axis, .next dl div, .queue, .spot-head div {
+  display:flex; align-items:center; gap:12px;
+}
+.map-bar { height:50px; padding-inline:24px; color:var(--secondary); font-size:12px }
+.map-bar b, .next b { text-transform:uppercase; font-size:10.5px; letter-spacing:.14em; color:var(--secondary); font-weight:600 }
+.picks { justify-content:center }
+.map {
+  isolation:isolate; position:relative; height:420px; border-block:1px solid var(--line);
+  background:radial-gradient(circle,#dfe3f2 .85px,transparent 1px) center/16px 16px;
+}
+.boundary { position:absolute; inset:0 0 0 64.5%; background:#f6f5ff88; border-left:1px dashed #b6a6f6 }
+.boundary span, .tag {
+  position:absolute; background:white; padding:5px 10px; white-space:nowrap; border:1px solid var(--line);
+  font-size:12px; font-weight:550; border-radius:7px; transform:translateX(-50%); color:#53586a;
+}
+.boundary span { top:18px; color:#624cc9; border-color:#ded6ff; display:flex; align-items:center; gap:7px }
+.boundary code { font-size:10px; color:inherit }
+.incoming { left:20%; top:38% }
+.cached { left:41%; top:18% }
+.sent { left:52%; top:43% }
+.stage { position:absolute; left:var(--x); top:var(--y); transform:translate(-50%,-29px); text-align:center; width:150px; border-radius:10px; font-size:15px; letter-spacing:-.03em }
+.stage-icon {
+  width:58px; height:58px; display:grid; place-items:center; margin:0 auto 12px; border-radius:17px;
+  color:var(--hue); background-color:color-mix(in srgb,var(--hue) 9%,white);
+  border:1px solid color-mix(in srgb,var(--hue) 24%,white);
+  box-shadow:0 0 0 5px #ffffffcc,0 6px 15px #2622500b; transition:box-shadow 150ms, background-color 150ms;
+}
+.stage:is(:hover,:focus-visible,[aria-pressed=true]) .stage-icon { box-shadow:0 0 0 5px color-mix(in srgb,var(--hue) 14%,white); background-color:color-mix(in srgb,var(--hue) 16%,white) }
+.stage strong, .stage small { display:block; width:fit-content; max-width:100%; margin:auto; background:#ffffffec; padding-inline:4px; white-space:nowrap }
+.stage small { font-size:12px; margin-top:2px; letter-spacing:0 }
+.caption { position:absolute; bottom:35px; left:4.5%; background:#ffffffe6 }
+.notice { height:64px; background:#fafbfc; padding:0 24px; gap:18px }
+.notice > svg { color:var(--green) }
+.notice:has(button) > svg, .spot-head > svg, .axis strong, .next dl div:last-child dd { color:#b35609 }
+.notice span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.notice strong { flex-shrink:0 }
+.notice button { margin-left:auto; flex-shrink:0 }
+.flow > h2 { margin:19px 0 10px; font-size:17px }
+.queues { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; border-bottom:1px solid var(--line); padding-bottom:10px }
+.queue { border-radius:8px; padding:10px 6px; color:var(--secondary); gap:8px; text-align:left }
+.queue strong { background:#f3f4f7; border-radius:5px; padding:2px 6px; color:#191b21 }
+.queue:hover, .queue[aria-pressed=true] { background:#f5f4fc; color:var(--accent) }
+.queue .rosette { width:17px; height:17px }
+.requests-bar .select { margin-left:auto; width:120px }
+.map:has(.spotlight) > :not(.spotlight) { visibility:hidden }
+.spotlight { position:absolute; inset:0; display:grid; grid-template-columns:60% 40%; background:white; animation:appear 180ms ease-out }
+.signal, .next { position:relative; padding:28px; min-width:0 }
+.spot-head { font-size:16px; letter-spacing:-.025em }
+.spot-head div { margin-left:auto; gap:6px; font-size:12px }
+.spot-head button { padding:5px; border-radius:6px }
+.spot-head button:hover { background:var(--hover) }
+.fan { position:absolute; inset:17% 2%; width:96%; height:68%; animation:fan-open 440ms ease-out; transform-origin:center }
+@keyframes fan-open { from { transform:scaleY(.08); opacity:.2 } }
+.timing { position:absolute; top:21% }
+.timing strong { display:block; font-size:clamp(34px,5cqw,64px); letter-spacing:-.06em; line-height:1.15; color:#191b21 }
+.axis { position:absolute; bottom:22px; inset-inline:28px; justify-content:space-between; border-top:1px dashed #dbe0ea; padding-top:12px; font-size:12px }
+.next { background:#fbfbfd; border-left:1px solid var(--line); display:flex; flex-direction:column; justify-content:center }
+.next h2 { font-size:24px; margin:15px 0 5px }
+.next p { min-height:46px; font-size:14px }
+.next dl { margin:16px 0 24px }
+.next dl div { justify-content:space-between; border-top:1px solid var(--line); padding:12px 0 }
+.next dd { font-weight:600 }
+.next .trace-actions button { flex:1; min-height:36px }
+@container (width < 1020px) {
+  .overview { flex-direction:column; align-items:start; justify-content:center; gap:8px; height:140px }
+  .metrics { margin:0; max-width:none; justify-content:start }
+  .queue { font-size:12px; gap:4px }
+  .spotlight { grid-template-columns:52% 48% }
+  .signal,.next { padding:18px }
+  .stage { font-size:13px; width:138px }
+  .boundary span { top:8px }
+  .cached { left:39% }
+  .spot-head code { display:none }
+  .next .trace-actions button { padding-inline:6px }
+}
+@container (width < 740px) {
+  .flow .overview { height:160px; gap:10px; align-items:stretch }
+  .overview h1 { font-size:23px }
+  .overview p { font-size:12px }
+  .flow .metrics { display:grid; grid-template-columns:repeat(2,1fr); grid-auto-rows:25px; height:81px }
+  .metric { font-size:12px; padding:3px 4px }
+  .map-bar { padding:0 10px; display:grid; grid-template-columns:1fr 1fr; gap:0; height:66px }
+  .map-bar b { font-size:9px; letter-spacing:.06em }
+  .map-bar b:last-child { text-align:right }
+  .picks { grid-area:2/1/3/3 }
+  .picks button { overflow:hidden; font-size:11px }
+  .map { height:500px }
+  .stage { left:var(--cx); top:var(--cy); width:min(104px,32cqw); font-size:12px; transform:translate(-50%,-19px) }
+  .stage strong { padding:0; font-size:11px }
+  .stage small { font-size:10px; height:22px; white-space:normal; line-height:1.1 }
+  .stage-icon { width:38px; height:38px; border-radius:11px; margin-bottom:6px }
+  .stage-icon svg { width:16px }
+  .boundary { left:59% }
+  .boundary span { transform:none; right:6px; font-size:10px; padding:4px; gap:4px }
+  .boundary code { font-size:9px }
+  .tag { font-size:10px; padding:2px 4px }
+  .incoming { left:14%; top:47% }
+  .sent { left:53%; top:54% }
+  .cached { left:45%; top:35% }
+  .caption { max-width:46%; font-size:11px }
+  .notice { padding:0 12px; gap:8px; font-size:12px }
+  .notice span { display:none }
+  .notice strong { flex-shrink:1 }
+  .queues { grid-template-columns:repeat(2,1fr) }
+  .queue { height:44px; padding:4px; font-size:11px }
+  .queue strong { margin-left:auto }
+  .spotlight { grid-template-columns:100%; grid-template-rows:36% 64% }
+  .signal,.next { padding:12px }
+  .spot-head { font-size:13px; gap:6px }
+  .timing { top:27%; font-size:11px }
+  .timing strong { font-size:26px }
+  .axis { bottom:7px; inset-inline:12px; padding-top:4px; font-size:10px }
+  .next { border-left:0; border-top:1px solid var(--line) }
+  .next h2 { font-size:20px; margin-top:6px }
+  .next p { font-size:12px }
+  .next dl { margin:10px 0 }
+  .next dl div { padding:8px 0 }
+  .next .trace-actions button { padding-inline:5px; font-size:11px }
+}
+@media (max-width:500px) {
+  .requests-bar .select { width:100px; font-size:11px }
+  .requests-bar .search { padding-inline:5px }
+  .requests-bar h2 { font-size:13px }
+}
+.timing strong span { font-size:.45em; letter-spacing:-.03em }
