@@ -1,0 +1,6 @@
+node_modules/
+.alchemy/
+dist/
+.env
+.env.*
+*.log
