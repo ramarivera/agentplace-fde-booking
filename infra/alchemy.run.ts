@@ -20,6 +20,9 @@ export default Stack(
     })
     const worker = yield* Cloudflare.Worker("Gateway", {
       main: resolve("apps/gateway/index.ts"),
+      // SSE keeps Booking active. Deferred updates can route the new Gateway
+      // to the previous journal writer for up to five minutes.
+      codeUpdateStrategy: { mode: "immediate" },
       assets: resolve("dist/web"),
       compatibility: { date: "2026-10-01", flags: ["nodejs_compat"] },
       env: {

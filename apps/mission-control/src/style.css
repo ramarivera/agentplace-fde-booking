@@ -91,16 +91,6 @@ header { border-bottom: 1px solid var(--line) }
 .picks button { background: #f2f0fb; color: #563fae; font-size: 12px; border-radius: 5px; padding: 4px 8px }
 [role=alert] { color: #a83e1f; background: #fff5f1; padding: 10px; margin-top: 15px; justify-content: space-between }
 
-.rosette { color: #686e86; transition: color 160ms ease-out }
-.rosette[data-active=true] { color: var(--accent) }
-.rosette rect { transition: fill 180ms ease-out, opacity 180ms ease-out }
-@keyframes rotate-queue { to { transform: rotate(1turn) } }
-@media (prefers-reduced-motion: no-preference) {
-  .rosette[data-traffic=true] > g {
-    transform-origin: center;
-    animation: rotate-queue 18s linear infinite;
-  }
-}
 .beams { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
 .beams g, .particle { transition: opacity 140ms linear }
 .requests { padding-bottom: 50px }

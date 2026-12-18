@@ -48,11 +48,19 @@
 .notice strong { flex-shrink:0 }
 .notice button { margin-left:auto; flex-shrink:0 }
 .flow > h2 { margin:19px 0 10px; font-size:17px }
-.queues { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; border-bottom:1px solid var(--line); padding-bottom:10px }
+.queues { display:grid; grid-template-columns:repeat(5,max-content); justify-content:space-between; gap:5px; border-bottom:1px solid var(--line); padding-bottom:10px }
 .queue { border-radius:8px; padding:10px 6px; color:var(--secondary); gap:8px; text-align:left }
 .queue strong { background:#f3f4f7; border-radius:5px; padding:2px 6px; color:#191b21 }
 .queue:hover, .queue[aria-pressed=true] { background:#f5f4fc; color:var(--accent) }
-.queue .rosette { width:17px; height:17px }
+.queue span { white-space:nowrap }
+.queue svg { color:#60697d }
+.queue:is(:hover,[aria-pressed=true]) svg { color:var(--accent) }
+@container (width < 1100px) {
+  .queues { grid-template-columns:repeat(3,1fr) }
+}
+@container (width < 800px) {
+  .queues { grid-template-columns:repeat(2,1fr) }
+}
 .requests-bar .select { margin-left:auto; width:120px }
 .map:has(.spotlight) > :not(.spotlight) { visibility:hidden }
 @container (width < 1020px) {
@@ -91,9 +99,12 @@
   .notice { padding:0 12px; gap:8px; font-size:12px }
   .notice span { display:none }
   .notice strong { flex-shrink:1 }
-  .queues { grid-template-columns:repeat(2,1fr) }
-  .queue { height:44px; padding:4px; font-size:11px }
+  .queue { height:40px; padding:4px; font-size:12px; gap:8px }
   .queue strong { margin-left:auto }
+}
+@container (width < 500px) {
+  .queues { grid-template-columns:1fr; gap:0 }
+  .queue { padding-inline:8px; font-size:13px }
 }
 @media (max-width:500px) {
   .requests-bar .select { width:100px; font-size:11px }

@@ -3,39 +3,7 @@ import { Archive, ArrowRight, Check, Cloud, Database, RefreshCw, Server, Zap, X 
 import { Beams, compact, nodes, type Hop } from "./Beams"
 import { bookingRequest, dispatched, running, matches, percentile, type Control, type Trace } from "./history"
 import { Spotlight, type Actions } from "./Spotlight"
-
-const spokeCount = 16
-
-function Rosette({ count, total, active }: { count: number; total: number; active: boolean }) {
-  const filled = count ? Math.max(1, Math.round((count / total) * spokeCount)) : 0
-  return (
-    <svg
-      className="rosette"
-      width="26"
-      height="26"
-      viewBox="0 0 26 26"
-      aria-hidden="true"
-      data-traffic={count > 0}
-      data-active={active}
-    >
-      <g>
-        {Array.from({ length: spokeCount }, (_, i) => (
-          <rect
-            key={i}
-            x="12"
-            y="0.75"
-            width="2"
-            height="7.25"
-            rx="1"
-            fill={i < filled ? "currentColor" : "#B8BFCD"}
-            opacity={i < filled ? 1 : 0.45}
-            transform={`rotate(${(i * 360) / spokeCount} 13 13)`}
-          />
-        ))}
-      </g>
-    </svg>
-  )
-}
+import { ServiceIcon } from "./ServiceIcon"
 
 type Props = Actions & {
   allTraces: Trace[]
@@ -130,7 +98,6 @@ export function Flow({
     service,
     requests: allTraces.filter((t) => bookingRequest(t) && t.latest.service === service.slug),
   }))
-  const max = Math.max(1, ...queues.map((q) => q.requests.length))
   const showRetry = () => {
     if (current) {
       setHover("")
@@ -291,8 +258,8 @@ export function Flow({
               setFilter(filter === service.slug ? "" : service.slug)
             }}
           >
-            <Rosette count={requests.length} total={max} active={requests.some(running)} />
-            {service.name}
+            <ServiceIcon slug={service.slug} />
+            <span>{service.name}</span>
             <strong>{requests.length}</strong>
           </button>
         ))}

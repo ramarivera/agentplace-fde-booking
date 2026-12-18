@@ -8,6 +8,7 @@
   "assets": { "directory": "dist/web" },
   "services": [{ "binding": "CRM_SERVICE", "service": "formlab-mock-crm" }],
   "durable_objects": {
+    "code_update_strategy": { "mode": "immediate" },
     "bindings": [{ "name": "BOOKING", "class_name": "Booking" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Booking"] }]

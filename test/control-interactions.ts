@@ -145,33 +145,33 @@ export async function verifyGeometry(page: Page) {
   await shifts.dispose()
 }
 
-// Called after the first booking, while the other four services have no traffic.
-export async function verifyRosettes(page: Page) {
+export async function verifyServiceIcons(page: Page) {
   const sample = () =>
     page.locator(".queue").evaluateAll((cards) =>
       cards.map((card) => {
-        const group = card.querySelector(".rosette > g")!
-        const { x, y, width, height } = card.getBoundingClientRect()
+        const icon = card.querySelector("svg")!
+        const label = card.querySelector("span")!
+        const range = document.createRange()
+        range.selectNodeContents(label)
+        const bounds = card.getBoundingClientRect()
         return {
-          count: Number(card.querySelector("strong")!.textContent),
-          spokes: group.children.length,
-          transform: getComputedStyle(group).transform,
-          box: [x, y, width, height],
+          mark: icon.innerHTML,
+          animations: icon.getAnimations({ subtree: true }).length,
+          lines: range.getClientRects().length,
+          fits:
+            card.scrollWidth <= card.clientWidth &&
+            bounds.right <= innerWidth &&
+            range.getBoundingClientRect().right <= card.querySelector("strong")!.getBoundingClientRect().left,
         }
       }),
     )
   const before = await sample()
-  assert.deepEqual(
-    before.map((card) => card.count),
-    [1, 0, 0, 0, 0],
-  )
-  assert.ok(before.every((card) => card.spokes === 16))
-  await page.waitForTimeout(300)
-  const after = await sample()
-  assert.notEqual(after[0]!.transform, before[0]!.transform)
-  assert.deepEqual(after.slice(1), before.slice(1))
-  assert.deepEqual(after[0]!.box, before[0]!.box)
-  await page.emulateMedia({ reducedMotion: "reduce" })
-  assert.ok((await sample()).every((card) => card.transform === "none"))
-  await page.emulateMedia({ reducedMotion: "no-preference" })
+  assert.equal(new Set(before.map((item) => item.mark)).size, 5)
+  for (const item of before) {
+    assert.equal(item.animations, 0)
+    assert.equal(item.lines, 1)
+    assert.ok(item.fits)
+  }
+  await page.waitForTimeout(150)
+  assert.deepEqual(await sample(), before)
 }

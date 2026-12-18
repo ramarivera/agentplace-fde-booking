@@ -1,4 +1,4 @@
-import { verifyRosettes, verifyGeometry, verifyUnlock, verifyIdle } from "./control-interactions.ts"
+import { verifyServiceIcons, verifyGeometry, verifyUnlock, verifyIdle } from "./control-interactions.ts"
 import { Miniflare } from "miniflare"
 import { workers } from "./workers.ts"
 import { chromium, type Locator } from "playwright"
@@ -54,7 +54,7 @@ try {
   await page.getByRole("button", { name: "New booking" }).click()
   await page.getByRole("button", { name: "Send booking" }).click()
   await page.locator("tbody tr").first().getByText("Succeeded").waitFor()
-  await verifyRosettes(page)
+  await verifyServiceIcons(page)
   const totals = async (expected: number[]) => {
     await page.waitForFunction(
       (n) => document.querySelector(".metric.source strong")?.textContent === String(n),
@@ -103,23 +103,52 @@ try {
   await spotlight.waitFor({ state: "detached" })
   await page.locator("tbody tr").first().getByText("Reconciled").waitFor()
   await totals([13, 12, 1, 0])
-  await rpc((c) => c.Configure({ offline: true }))
-  const declined = await submit(2, "declined")
+  // Reproduce the post-deploy operator flow through both dialogs and live SSE.
+  const transient = async (value: number) => {
+    await page.getByRole("button", { name: /^Chaos/ }).click()
+    await page.getByLabel("Transient failures").fill(String(value))
+    await page.getByRole("button", { name: "Apply changes" }).click()
+    await page.locator("dialog").waitFor({ state: "detached" })
+    await page.getByRole("button", { name: "New booking" }).waitFor()
+    assert.equal((await rpc((c) => c.Snapshot())).chaos.transient, value)
+  }
+  await transient(10)
+  await page.getByRole("button", { name: "New booking" }).click()
+  await page.getByRole("radio", { name: /Contrast therapy/ }).check()
+  await page.getByRole("button", { name: "Send booking" }).click()
   await page.locator("tbody tr").first().getByText("Failed").waitFor()
   await totals([14, 12, 1, 1])
+  await transient(0)
   await page.evaluate(() => window.scrollTo(0, 0))
   const bounds = await page.locator(".map").boundingBox()
   await page.locator('[data-hop="attention"]').click()
   await spotlight.getByText("3 attempts").waitFor()
-  const records = (await rpc((c) => c.Snapshot())).events
-    .filter((e) => e.traceId === declined.body.traceId && e.attempt && e.status !== "started")
-    .reverse()
+  const { events } = await rpc((c) => c.Snapshot())
+  const failure = events[0]!
+  assert.equal(failure.service, "contrast-therapy")
+  assert.equal(failure.status, "failed")
+  assert.ok(failure.retryRevision)
+  assert.ok(await spotlight.getByText("Retry now").isEnabled())
+  const calls = events.filter((e) => e.traceId === failure.traceId && e.stage === "crm").reverse()
+  assert.deepEqual(
+    calls.map((e) => e.attempt?.number),
+    [1, 1, 2, 2, 3, 3],
+  )
+  const records = calls.filter((e) => e.status !== "started")
+  assert.deepEqual(await rpc((c) => c.Attempts({ traceId: failure.traceId })), records)
+  assert.deepEqual(
+    records.map((e) => e.attempt?.backoffMs),
+    [50, 100, undefined],
+  )
   assert.equal(records.length, 3)
   assert.equal(await spotlight.locator("li").count(), 3)
   assert.equal(await spotlight.locator("canvas,svg:not(button svg)").count(), 0)
   for (const [index, entry] of records.entries()) {
     const row = spotlight.locator("li").nth(index)
     const attempt = entry.attempt!
+    assert.equal(attempt.httpStatus, 503)
+    assert.ok(typeof attempt.latencyMs === "number" && attempt.latencyMs >= 0)
+    assert.equal(attempt.sentAt, calls[index * 2]!.attempt!.sentAt)
     await row.getByText("Attempt #" + (index + 1)).waitFor()
     assert.equal(await row.locator("time").getAttribute("datetime"), new Date(attempt.sentAt).toISOString())
     assert.equal(await row.locator(".attempt-detail p").textContent(), entry.message)
@@ -174,6 +203,7 @@ try {
       document.querySelector(".metric.pending strong")?.textContent === "5" &&
       document.querySelectorAll("[data-beam]").length === 2,
   )
+  await verifyServiceIcons(page)
   await page.waitForTimeout(380)
   const check = () =>
     page.evaluate(() =>
@@ -238,7 +268,10 @@ try {
   await page.locator("tbody tr").first().click()
   await page.getByRole("button", { name: "Replay", exact: true }).click()
   await page.locator("tbody tr").first().getByText("Replayed").waitFor()
-  await page.setViewportSize({ width: 390, height: 844 })
+  for (const width of [1200, 1024, 768, 540, 320, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await verifyServiceIcons(page)
+  }
   await page.evaluate(() => window.scrollTo(0, 0))
   if (process.env.SCREENSHOT)
     await page.screenshot({ path: process.env.SCREENSHOT + ".mobile.png", scale: "css" })
@@ -276,8 +309,17 @@ try {
   assert.ok(await spotlight.getByText("Retry now").isDisabled())
   await clickVisible(page.getByText("Back to path"))
   assert.deepEqual(await page.locator(".map").boundingBox(), mobileBox)
+  await clickVisible(page.getByText("Inspect retry"))
+  await spotlight.getByText("Contrast therapy").waitFor()
+  await clickVisible(spotlight.getByText("Retry now"))
+  await spotlight.getByText("HTTP 201").waitFor()
+  const recovered = await rpc((c) => c.Attempts({ traceId: failure.traceId }))
+  assert.deepEqual(
+    recovered.map((e) => e.attempt?.httpStatus),
+    [503, 503, 503, 201],
+  )
   assert.deepEqual(errors, [])
-  console.log("Mission Control passed desktop, mobile, rosette, beam motion, and replay checks")
+  console.log("Mission Control passed desktop, mobile, static service icons, beam motion, and replay checks")
 } finally {
   await browser.close()
   await mf.dispose()
