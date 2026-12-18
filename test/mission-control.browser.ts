@@ -17,6 +17,39 @@ try {
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(base)
+  const icon = await page
+    .locator('link[rel="icon"][type="image/svg+xml"]')
+    .evaluate((link) => (link as HTMLLinkElement).href)
+  const favicon = await page.request.get(icon)
+  assert.equal(favicon.status(), 200)
+  assert.match(favicon.headers()["content-type"] ?? "", /^image\/svg\+xml/)
+  const mark = await page.locator(".brand path").getAttribute("d")
+  assert.ok(mark && (await favicon.text()).includes(`d="${mark}"`))
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    const pixels = await page.evaluate(async (url) => {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = 16
+      const ctx = canvas.getContext("2d")!
+      ctx.drawImage(image, 0, 0, 16, 16)
+      // Sample all three bars and the transparent gap at tab size.
+      return [
+        [9, 3],
+        [8, 7],
+        [3, 11],
+        [11, 11],
+      ].map(([x, y]) => Array.from(ctx.getImageData(x!, y!, 1, 1).data))
+    }, icon)
+    assert.ok(
+      pixels
+        .slice(0, 3)
+        .every(([red, , , alpha]) => alpha === 255 && (scheme === "dark" ? red! > 220 : red! < 50)),
+    )
+    assert.equal(pixels[3]![3], 0)
+  }
   await verifyUnlock(page)
   await page.getByRole("button", { name: "New booking" }).click()
   await page.getByRole("button", { name: "Send booking" }).click()
