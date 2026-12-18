@@ -3,13 +3,20 @@ import { BookingSchema, services, type Booking } from "../domain/index.ts"
 
 export const capabilities = {
   submit: {
-    id: "booking.submit", kind: "write", binding: "/create", input: BookingSchema,
-    autonomy: "auto-bounded", gate: "claim",
+    id: "booking.submit",
+    kind: "write",
+    binding: "/create",
+    input: BookingSchema,
+    autonomy: "auto-bounded",
+    gate: "claim",
   },
   reconcile: {
-    id: "booking.reconcile", kind: "read", binding: "/lookup",
-    input: Schema.String.check(Schema.isPattern(/\S/)),
-    autonomy: "auto-bounded", gate: "existing-claim",
+    id: "booking.reconcile",
+    kind: "write",
+    binding: "/lookup",
+    input: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(160)),
+    autonomy: "auto-bounded",
+    gate: "existing-claim",
   },
 } as const
 
@@ -28,32 +35,39 @@ const fields: Record<string, string> = {
 export function validateBooking(input: unknown) {
   const decoded = decodeBooking(input)
   if (Result.isSuccess(decoded)) return { booking: decoded.success }
-  const paths = formatIssues(decoded.failure.issue).issues.map(i => i.path?.join(".") || "booking")
+  const paths = formatIssues(decoded.failure.issue).issues.map((i) => i.path?.join(".") || "booking")
   return {
-    issues: [...new Set(paths)].map(field => ({
-      field, message: fields[field] ?? "Provide a valid booking.",
+    issues: [...new Set(paths)].map((field) => ({
+      field,
+      message: fields[field] ?? "Provide a valid booking.",
     })),
   }
 }
 
 export function serviceName(input: unknown) {
   const slug = typeof input === "object" && input && "serviceSlug" in input ? input.serviceSlug : null
-  return services.find(service => service.slug === slug)?.slug ?? "booking"
+  return services.find((service) => service.slug === slug)?.slug ?? "booking"
 }
 
 export function digest(value: string) {
   return Effect.promise(async () => {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))
-    return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("")
+    return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, "0")).join("")
   })
 }
 
 export function fingerprint(booking: Booking) {
   const { customer, serviceSlug, preferredTime, notes } = booking
-  return digest(JSON.stringify([
-    serviceSlug, customer.name.trim().toLowerCase(), customer.email?.trim().toLowerCase(),
-    customer.phone?.replace(/[\s().-]/g, ""), preferredTime.trim().toLowerCase(), notes?.trim() ?? "",
-  ]))
+  return digest(
+    JSON.stringify([
+      serviceSlug,
+      customer.name.trim().toLowerCase(),
+      customer.email?.trim().toLowerCase(),
+      customer.phone?.replace(/[\s().-]/g, ""),
+      preferredTime.trim().toLowerCase(),
+      notes?.trim() ?? "",
+    ]),
+  )
 }
 
 const RecordSchema = Schema.Struct({
@@ -64,18 +78,20 @@ export type CrmRecord = typeof RecordSchema.Type
 export type Crm = (path: string, body: unknown) => Promise<Response>
 const decodeResponse = Schema.decodeUnknownOption(Schema.Struct({ record: RecordSchema }))
 
-export type Outcome =
-  | { state: "succeeded"; record: CrmRecord }
-  | { state: "failed" }
-  | { state: "unknown" }
+export type Outcome = { state: "succeeded"; record: CrmRecord } | { state: "failed" } | { state: "unknown" }
 
 export const requestCrm = Effect.fn("Booking.requestCrm")(function* (
-  crm: Crm, scope: string, expected: string, booking: Booking | undefined, retry: () => void,
+  crm: Crm,
+  scope: string,
+  expected: string,
+  booking: Booking | undefined,
+  retry: () => void,
 ): Effect.fn.Return<Outcome> {
   const path = booking ? capabilities.submit.binding : capabilities.reconcile.binding
   for (let attempt = 0; ; attempt++) {
-    const response = yield* Effect.tryPromise(() => crm(path, booking ? { scope, booking } : { scope }))
-      .pipe(Effect.option)
+    const response = yield* Effect.tryPromise(() => crm(path, booking ? { scope, booking } : { scope })).pipe(
+      Effect.option,
+    )
     if (Option.isNone(response)) return { state: "unknown" }
     const res = response.value
     if (!res.ok) {
@@ -89,7 +105,8 @@ export const requestCrm = Effect.fn("Booking.requestCrm")(function* (
       continue
     }
     const decoded = yield* Effect.tryPromise(() => res.json()).pipe(
-      Effect.option, Effect.map(Option.flatMap(decodeResponse)),
+      Effect.option,
+      Effect.map(Option.flatMap(decodeResponse)),
     )
     if (Option.isNone(decoded)) return { state: "unknown" }
     const { record } = decoded.value

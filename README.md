@@ -1,190 +1,61 @@
-# Apex Home Systems: Agentplace FDE Reference Deployment
+# FormLab booking gateway
 
-A production-grade Forward Deployed Engineer reference integration for **Agentplace** built with **Effect v4** (following Effect Conductor architecture), **Alchemy v2** (Infrastructure-as-Effects for Cloudflare Workers + D1), and a live **Mission Control + Chaos Switchboard** console.
+FormLab is a longevity and sports recovery studio. An Agentplace agent submits a preferred time and contact details. The gateway creates a booking request in a simulated CRM. A successful response confirms the request was recorded. A staff member still needs to confirm availability.
 
-## What this proves
+## Run locally
 
-This repository implements and verifies every requirement in the Agentplace FDE test task, plus production reliability patterns that matter once an AI agent talks to real customer backends:
+Use Node 24 and pnpm 10.33.2. At the workspace root, create a private `.dev.vars` file with two different local values for `WEBHOOK_SECRET` and `OPERATOR_TOKEN`. Wrangler reads that file during development. Keep it out of Git.
 
-1. **5-service customer catalog (Apex Home Systems):**
-   - `hvac-tune-up` (HVAC Seasonal Tune-Up, $149, 90 min)
-   - `plumbing-emergency` (Emergency Plumbing Dispatch, $215, 60 min)
-   - `electrical-panel-audit` (Electrical Panel Inspection, $175, 75 min)
-   - `smart-thermostat-install` (Smart Thermostat Installation, $160, 60 min)
-   - `water-heater-service` (Water Heater Repair & Flush, $185, 90 min)
-2. **Strict boundary validation & per-reason errors:** Effect v4 `Schema` models with branded entity IDs (`RequestId`, `IdempotencyKey`, `CrmRecordId`, `TenantId`, `IntentFingerprint`) and catalog-backed `Schema.TaggedError` classes. Invalid or incomplete payloads return HTTP `400` with field-level issues and invoke the downstream CRM `0` times.
-3. **Conductor idempotency law (at-most-once dispatch):**
-   - Claims `(tenantId, callerId, capability, idempotencyKey)` atomically before any external HTTP call.
-   - Replays the cached CRM record on identical retries (`HTTP 200`, `X-Idempotency-Replayed: true`, zero extra CRM calls).
-   - Fails closed with `HTTP 409 IdempotencyConflictError` if the same key arrives with a mutated booking payload.
-   - Joins competing concurrent requests on the same key so the downstream CRM is still called once total.
-   - Marks interrupted dispatches (connection dropped after the CRM committed) as `outcome-unknown` (`HTTP 502`) and never blindly re-dispatches; `POST /api/reconcile/:key` inspects CRM evidence and reconciles to `succeeded` with zero duplicates.
-   - Supports explicit `Idempotency-Key` headers and falls back to a deterministic canonical intent key when an upstream webhook omits the header.
-4. **Live Mission Control + Chaos Switchboard (`/`):**
-   - Clickable 4-node interactive deployment diagram with live counters and Effect v4 code snippets.
-   - One-click chaos toggles (take CRM offline, inject transient 503 + latency, arm mid-flight crash) and scenario triggers.
-   - Real-time SSE request stream with `Effect.fn` millisecond span waterfalls.
-5. **Multi-tenant Alchemy v2 IaC (`alchemy.run.ts`):** One command provisions an isolated Cloudflare D1 ledger, Mock CRM Worker, and Booking Gateway Worker per customer tenant.
-
-## Deployment diagram
-
-```mermaid
-flowchart LR
-  Customer["Customer Chat"] --> Luna["Agentplace Luna Agent<br/>(5 Apex Home Services)"]
-  Luna -->|"POST /api/bookings<br/>Idempotency-Key + JSON"| Gateway["Cloudflare Worker: booking-gateway<br/>(Effect v4 Conductor + Schema + Effect.fn Spans)"]
-  Gateway -->|"1. Atomic Claim / Replay / 409"| Ledger[("Cloudflare D1 SQLite<br/>Idempotency Ledger")]
-  Gateway -->|"2. Exponential Retry + X-Idempotency-Key<br/>(Service Binding)"| CRM["Cloudflare Worker: mock-crm<br/>(External CRM + Chaos Switchboard)"]
-  Gateway -->|"3. POST /api/reconcile/:key"| CRM
-  Operator["FDE / Reviewer Browser"] -->|"SSE + Chaos Toggles"| Gateway
+```nu
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-## Quick start (local)
+Open the URL Wrangler prints and enter the operator token. Choose **New booking** to send a sample request. The dashboard starts empty and only displays actual events. To see the travelers complete a full cycle, set **Chaos → Added latency** to 6500 ms before sending. Select a request to inspect its stages and replay it. To try reconciliation, arm the post-acceptance crash, submit once, select the unresolved request and choose **Reconcile**.
 
-Requirements: [Bun](https://bun.sh) 1.3+ (or Node 22+).
+## Agentplace webhook
 
-```bash
-# 1. Install dependencies
-bun install
+Read the current catalog at `GET /api/services`. Send JSON to `POST /api/bookings` with `Content-Type: application/json`, `X-Webhook-Secret` and a stable `Idempotency-Key` for each booking intent.
 
-# 2. Typecheck (strict TypeScript + Effect v4 + Alchemy v2)
-bun run typecheck
-
-# 3. Run the 7-scenario automated Vitest suite
-bun run test
-
-# 4. Start the local Gateway + Mock CRM + Mission Control UI
-bun run dev
-# Open http://127.0.0.1:8787
+```json
+{
+  "serviceSlug": "contrast-therapy",
+  "customer": {"name": "Sam Patel", "email": "sam@example.com"},
+  "preferredTime": "Next Tuesday at 10:00",
+  "notes": "First visit"
+}
 ```
 
-## Automated test coverage (`test/booking-conductor.test.ts`)
+The customer needs a name and at least one of email or phone. The five service definitions, USD prices and durations live in `packages/domain/index.ts`. If the caller omits its key, the gateway derives one from normalized booking details. Supply distinct keys for intentionally separate identical requests.
 
-Running `bun run test` drives the real HTTP handlers and Effect v4 service layers and asserts exact downstream CRM invocation counts across 7 scenarios:
+| HTTP | Meaning | Next action |
+| --- | --- | --- |
+| 201 | CRM recorded the request | Keep the CRM ID |
+| 200 | Saved response or reconciliation | Use the original CRM ID |
+| 400 | Invalid input | Correct the reported fields |
+| 401 | Missing or incorrect secret | Check webhook configuration |
+| 409 | Key already used with different details | Check which intent the caller meant |
+| 502 | Acceptance uncertain | POST to the returned reconcileEndpoint with the same secret |
+| 503 | Storage unavailable or all explicit CRM refusals exhausted | Inspect the error and booking history |
 
-1. **Valid submission:** `201 Created`, CRM called once, ledger transitions `admitted -> claimed -> succeeded`.
-2. **Incomplete / invalid data:** `400 ValidationError` with field issues (missing email+phone or unknown service slug), CRM called `0` times.
-3. **Repeated submission:** `200 OK` replayed with original `CRM-` record ID (tested with both explicit `Idempotency-Key` header and deterministic canonical fallback), CRM called once total per unique booking.
-4. **Unavailable downstream service:** CRM offline (`503`), Effect `Schedule.exponential` retries twice (3 attempts total), returns `503 DownstreamUnavailableError`, ledger marked `failed` with no phantom succeeded record.
-5. **Concurrent race condition:** 3 simultaneous requests with the same key under CRM latency all resolve to the exact same CRM record ID with `1` CRM POST total.
-6. **Mutated intent on same key:** `409 IdempotencyConflictError`, fails closed, CRM called once total.
-7. **Mid-flight crash + reconciliation:** CRM commits then drops the connection (`502`), gateway marks `outcome-unknown`, blocks blind re-dispatch, and `POST /api/reconcile/:key` reconciles to `succeeded` with `1` CRM record total.
+## Execution and storage
 
-## Multi-tenant Cloudflare deployment (Alchemy v2)
+Elysia handles REST and the authenticated SSE stream. Mission Control sends Effect RPC requests to `/rpc`. Both transports stamp a caller role and enter the Booking object's capability executor. Tenant identity comes from deployment configuration. Operator history actions address a stored claim by its opaque reference, including after reload.
 
-`alchemy.run.ts` is parameterized by `TENANT_ID`, `TENANT_NAME`, and `STAGE`. Deploying a second customer spins up a completely isolated D1 ledger, Mock CRM Worker, and Booking Gateway Worker:
+Each tenant uses two SQLite Durable Objects hosted by one Worker. Booking claims a tenant, caller, action and key before dispatch. Concurrent duplicates join the running request. MockCRM commits independently and deduplicates by scope. Only an explicit pre-acceptance refusal allows another attempt. The conductor stops after three attempts. A lost response or interrupted claim requires matching CRM evidence before the ledger can become successful.
 
-```bash
-# Preview infrastructure plan for default tenant (Apex Home Systems)
-TENANT_ID=apex-home STAGE=dev bun run alchemy:plan
+The Booking object persists trace events without customer fields. Mission Control reads the newest 500 events and resumes SSE using Last-Event-ID. A larger gap triggers a fresh snapshot. Metrics describe this window. CRM records and the ledger contain customer details. Use synthetic data for this demo.
 
-# Deploy Apex Home Systems to Cloudflare
-TENANT_ID=apex-home STAGE=prod bun run alchemy:deploy
+## Verification and delivery
 
-# Spin up an isolated stack for another customer in one command
-TENANT_ID=acme-dental TENANT_NAME="Acme Dental" STAGE=prod bun run alchemy:deploy
+```nu
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm exec playwright install chromium
+pnpm test:browser
 ```
 
-## Webhook API & curl examples
+The browser check uses the built Worker and site in Miniflare. Set `CHROME` to an existing Chromium executable to use it instead of installing one. Set `SCREENSHOT` to an absolute PNG path for a capture during live dispatch.
 
-### Submit a booking
-
-```bash
-curl -sS -X POST http://127.0.0.1:8787/api/bookings \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: demo-booking-101" \
-  -d '{
-    "serviceSlug": "hvac-tune-up",
-    "customer": {
-      "name": "Elena Morales",
-      "email": "elena.morales@example.com",
-      "phone": "+1-415-555-0142"
-    },
-    "preferredTime": "2026-12-21T10:00:00Z",
-    "notes": "Two-zone heat pump seasonal tune-up"
-  }' | jq
-```
-
-### Replay the same booking (idempotent, 0 new CRM calls)
-
-Re-run the exact `curl` command above. The gateway returns `HTTP 200`, header `X-Idempotency-Replayed: true`, and the original `crmRecordId`.
-
-### Toggle chaos via API
-
-```bash
-# Take downstream CRM offline
-curl -sS -X POST http://127.0.0.1:8787/api/chaos \
-  -H "Content-Type: application/json" \
-  -d '{"offline": true}' | jq
-
-# Restore downstream CRM
-curl -sS -X POST http://127.0.0.1:8787/api/chaos \
-  -H "Content-Type: application/json" \
-  -d '{"offline": false}' | jq
-```
-
-## Wiring the Agentplace Luna Agent (Codex MCP prompt)
-
-Once the gateway Worker is deployed (for example `https://apex-home-booking-gateway-prod.<subdomain>.workers.dev`), paste this prompt into Codex with the `@Agentplace` plugin enabled:
-
-```text
-@Agentplace Create and publish a customer-facing booking agent using the Luna model for "Apex Home Systems".
-
-Services the agent must offer (exact slugs):
-1. hvac-tune-up (HVAC Seasonal Tune-Up, $149, 90 min)
-2. plumbing-emergency (Emergency Plumbing Dispatch, $215, 60 min)
-3. electrical-panel-audit (Electrical Panel Inspection, $175, 75 min)
-4. smart-thermostat-install (Smart Thermostat Installation, $160, 60 min)
-5. water-heater-service (Water Heater Repair & Flush, $185, 90 min)
-
-Conversation rules:
-- Help the customer pick one of the 5 services.
-- Collect customer name, at least one contact method (email or phone), preferred date/time, and optional notes.
-- Confirm details before submitting.
-
-Webhook integration:
-- Endpoint: POST <GATEWAY_URL>/api/bookings
-- Headers: Content-Type: application/json, Idempotency-Key: <unique-per-booking-request-id>
-- Body JSON:
-  {
-    "serviceSlug": "<one of the 5 slugs>",
-    "customer": { "name": "...", "email": "...", "phone": "..." },
-    "preferredTime": "<ISO timestamp or clear date/window>",
-    "notes": "..."
-  }
-- If HTTP 201 or 200: confirm the booking and share crmRecord.crmRecordId.
-- If HTTP 400 (ValidationError): ask the customer for the missing or invalid fields listed in issues[].
-- If HTTP 503 (DownstreamUnavailableError): apologize, tell the customer the scheduling system is temporarily unavailable, and offer to retry shortly.
-- If HTTP 502 (OutcomeUnknownError): tell the customer their request is being verified and share the requestId without double-booking.
-```
-
-## Project layout
-
-```text
-.
-├── alchemy.run.ts                  # Multi-tenant Alchemy v2 Cloudflare IaC
-├── migrations/
-│   └── 0001_idempotency_ledger.sql # D1 SQLite ledger schema
-├── src/
-│   ├── domain/
-│   │   ├── catalog.ts              # Apex Home Systems 5-service catalog
-│   │   ├── contracts.ts            # Branded IDs & Effect v4 Schema models
-│   │   ├── errors.ts               # Per-reason ErrorCatalog & Schema.TaggedError
-│   │   └── invariants.ts           # Pure validation & canonical intent hashing
-│   ├── services/
-│   │   ├── idempotency-ledger.ts   # Atomic claim/replay/conflict (D1 + In-Memory)
-│   │   ├── downstream-crm.ts       # Retrying HTTP client + reconciliation lookup
-│   │   └── span-collector.ts       # Effect v4 Tracer capturing Effect.fn spans
-│   ├── conductor/
-│   │   ├── capability-registry.ts  # Declared booking.submit & booking.reconcile actions
-│   │   └── booking-conductor.ts    # Effect Conductor execution engine
-│   ├── workers/
-│   │   ├── booking-gateway.ts      # Gateway Worker + SSE + Mission Control host
-│   │   └── mock-crm.ts             # External CRM simulator + chaos switches
-│   ├── ui/
-│   │   └── mission-control.ts      # Interactive diagram + Chaos Switchboard UI
-│   └── server.ts                   # Unified local dev server (bun run dev)
-├── test/
-│   └── booking-conductor.test.ts   # 7-scenario Vitest suite
-├── FIELD_NOTES.md                  # FDE architecture & platform field notes
-└── README.md
-```
+`pnpm build` runs Vite and a Wrangler dry run. For cloud deployment, configure Cloudflare credentials, `TENANT_ID`, `WEBHOOK_SECRET` and `OPERATOR_TOKEN` in the deployment environment. Run `pnpm alchemy:plan` and then `pnpm alchemy:deploy` from the workspace root. Keep the local Alchemy state for subsequent changes. Each tenant gets its own stack. This is a fresh deployment and does not import the earlier prototype's D1 data.

@@ -22,15 +22,21 @@ export const stages = [
   { id: "reconcile", name: "Reconciliation", detail: "CRM lookup", color: "#3675C5" },
 ] as const
 
-export type Stage = typeof stages[number]
+export type Stage = (typeof stages)[number]
 export function destination(entry: Entry) {
   return ["unknown", "retry", "replayed"].includes(entry.status) ? entry.status : entry.stage
 }
 
 export const labels: Record<string, string> = {
-  started: "In flight", succeeded: "Succeeded", replayed: "Replayed",
-  failed: "Failed", unknown: "Unknown", conflict: "Conflict", invalid: "Invalid",
-  reconciled: "Reconciled", retry: "Retrying",
+  started: "In flight",
+  succeeded: "Succeeded",
+  replayed: "Replayed",
+  failed: "Failed",
+  unknown: "Unknown",
+  conflict: "Conflict",
+  invalid: "Invalid",
+  reconciled: "Reconciled",
+  retry: "Retrying",
 }
 
 export function running(trace: Trace) {
@@ -46,7 +52,10 @@ export function groupHistory(events: Control["events"]): Trace[] {
     if (!trace) {
       const recovered = event.status === "unknown" && resolved.has(event.key)
       trace = {
-        id: event.traceId, latest: event, entries: [], duration: 0,
+        id: event.traceId,
+        latest: event,
+        entries: [],
+        duration: 0,
         status: recovered ? "reconciled" : event.status,
       }
       traces.set(event.traceId, trace)
@@ -59,7 +68,7 @@ export function groupHistory(events: Control["events"]): Trace[] {
 }
 
 export function visits(trace: Trace, stage: Stage) {
-  return trace.entries.some(entry => entry.stage === stage.id || destination(entry) === stage.id)
+  return trace.entries.some((entry) => entry.stage === stage.id || destination(entry) === stage.id)
 }
 
 export function latency(value: number) {
@@ -67,5 +76,5 @@ export function latency(value: number) {
 }
 
 export function percentile(values: number[]) {
-  return values.length ? latency(values.sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1]!) : "—"
+  return values.length ? latency(values.sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]!) : "—"
 }

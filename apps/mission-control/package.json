@@ -1,0 +1,17 @@
+{
+  "name": "@formlab/mission-control",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "effect": "4.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "1.94.0",
+    "@formlab/domain": "workspace:*",
+    "@formlab/rpc": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0"
+  }
+}

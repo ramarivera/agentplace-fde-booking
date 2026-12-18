@@ -20,12 +20,14 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx"
   },
   "include": [
-    "src/**/*.ts",
-    "test/**/*.ts",
-    "alchemy.run.ts",
-    "vitest.config.ts"
+    "apps",
+    "packages",
+    "test",
+    "infra",
+    "*.ts"
   ]
 }

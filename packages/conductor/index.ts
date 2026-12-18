@@ -1,15 +1,29 @@
 import { Context, Deferred, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
 import type { Activity, Booking, Command, Result } from "../domain/index.ts"
 import {
-  capabilities, digest, fingerprint, requestCrm, serviceName, validateBooking,
-  type Crm, type Outcome,
+  capabilities,
+  digest,
+  fingerprint,
+  requestCrm,
+  serviceName,
+  validateBooking,
+  type Crm,
+  type Outcome,
 } from "./booking.ts"
 import { makeLedger, savedOutcome } from "./ledger.ts"
 
 type Emit = (event: Omit<Activity, "id">) => void
 type Stage = "validation" | "ledger" | "crm" | "reconcile"
-type Status = "started" | "succeeded" | "replayed" | "failed" | "unknown" |
-  "conflict" | "invalid" | "reconciled" | "retry"
+type Status =
+  | "started"
+  | "succeeded"
+  | "replayed"
+  | "failed"
+  | "unknown"
+  | "conflict"
+  | "invalid"
+  | "reconciled"
+  | "retry"
 
 function activity(emit: Emit, traceId: string, service: string) {
   const context = { traceId, service, key: "" }
@@ -31,8 +45,16 @@ function activity(emit: Emit, traceId: string, service: string) {
 }
 
 const isKey = Schema.is(capabilities.reconcile.input)
-const unavailable = { error: "DownstreamUnavailableError", message: "CRM declined the booking." }
-const unknown = { error: "OutcomeUnknownError", message: "Verify this booking before trying again." }
+const unavailable = {
+  error: "DownstreamUnavailableError",
+  code: "CRM.DOWNSTREAM_UNAVAILABLE",
+  message: "CRM declined the booking.",
+}
+const unknown = {
+  error: "OutcomeUnknownError",
+  code: "CONDUCTOR.OUTCOME_UNKNOWN",
+  message: "Verify this booking before trying again.",
+}
 
 type ConductorShape = { execute: (cmd: Command) => Effect.Effect<Result> }
 
@@ -47,18 +69,36 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
         const { context, start } = activity(emit, traceId, serviceName(cmd.body))
         let idempotencyKey = cmd.key
         const respond = (status: number, body: Result["body"], replayed = false): Result => ({
-          status, body: { ...body, traceId, idempotencyKey, replayed },
+          status,
+          body: { ...body, traceId, idempotencyKey, replayed },
         })
         const result = (outcome: Outcome, replayed: boolean): Result => {
           if (outcome.state === "failed") return respond(503, unavailable, replayed)
-          if (outcome.state === "unknown") return respond(502, unknown, replayed)
-          return respond(replayed ? 200 : 201, { crmRecord: outcome.record }, replayed)
+          if (outcome.state === "unknown")
+            return respond(
+              502,
+              {
+                ...unknown,
+                ledgerState: "outcome-unknown",
+                reconcileEndpoint: "/api/reconcile/" + encodeURIComponent(idempotencyKey),
+              },
+              replayed,
+            )
+          return respond(
+            replayed ? 200 : 201,
+            {
+              status: replayed ? "replayed" : "created",
+              ledgerState: "succeeded",
+              crmRecord: outcome.record,
+            },
+            replayed,
+          )
         }
 
         const validation = start("validation", "Checking the request")
         const invalid = (issues: { field: string; message: string }[]) => {
           validation("invalid", "Request validation failed")
-          return respond(400, { error: "ValidationError", issues })
+          return respond(400, { error: "ValidationError", code: "BOOKING.VALIDATION_FAILED", issues })
         }
         let booking: Booking | undefined
         let intent: string | undefined
@@ -74,8 +114,12 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
         }
 
         // Hash an unambiguous tuple so neither activity nor CRM scope exposes caller data.
-        const scope = yield* digest(JSON.stringify([tenant, cmd.caller, capabilities.submit.id, idempotencyKey]))
-        context.key = scope.slice(0, 16)
+        const history = cmd.action === "history" && cmd.caller === "operator"
+        const reconcile = cmd.action === "reconcile" || (history && cmd.body === "reconcile")
+        const scope = history
+          ? cmd.key
+          : yield* digest(JSON.stringify([tenant, cmd.caller, capabilities.submit.id, idempotencyKey]))
+        context.key = scope
         validation("succeeded", "Request validated")
 
         const admission = start("ledger", "Checking the booking key")
@@ -91,7 +135,11 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
             return respond(404, { error: "ReconcileNotFoundError", message: "Booking key not found." })
           case "conflict":
             admission("conflict", "This key belongs to a different booking")
-            return respond(409, { error: "IdempotencyConflictError", message: "Booking details differ." })
+            return respond(409, {
+              error: "IdempotencyConflictError",
+              code: "CONDUCTOR.IDEMPOTENCY_CONFLICT",
+              message: "Booking details differ.",
+            })
           case "join": {
             const outcome = yield* Deferred.await(claim.done)
             admission("replayed", "Joined the original booking request")
@@ -99,7 +147,22 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
           }
           case "existing": {
             context.service = claim.row.service
-            if (cmd.action !== "reconcile" || claim.row.state !== "unknown") {
+            if (history && cmd.body === "conflict" && claim.row.record) {
+              const { booking: original } = JSON.parse(claim.row.record) as { booking: Booking }
+              const changed = yield* fingerprint({
+                ...original,
+                notes: original.notes === "changed" ? "new" : "changed",
+              })
+              if (changed !== claim.row.fingerprint) {
+                admission("conflict", "This key belongs to a different booking")
+                return respond(409, {
+                  error: "IdempotencyConflictError",
+                  code: "CONDUCTOR.IDEMPOTENCY_CONFLICT",
+                  message: "Booking details differ.",
+                })
+              }
+            }
+            if (!reconcile || claim.row.state !== "unknown") {
               const outcome = savedOutcome(claim.row)
               admission(outcome.state === "succeeded" ? "replayed" : outcome.state, "Read the saved outcome")
               return result(outcome, true)
@@ -112,12 +175,15 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
             break
         }
 
-        const dispatch = Effect.fn("Conductor.dispatch")(function* (expected: string): Effect.fn.Return<Outcome> {
+        const dispatch = Effect.fn("Conductor.dispatch")(function* (
+          expected: string,
+        ): Effect.fn.Return<Outcome> {
           const finish = booking
             ? start("crm", "Creating the CRM record")
             : start("reconcile", "Looking up the CRM record")
           const outcome = yield* requestCrm(crm, scope, expected, booking, () =>
-            finish("retry", "CRM declined the attempt. Retrying."))
+            finish("retry", "CRM declined the attempt. Retrying."),
+          )
           const stored = yield* Effect.option(ledger.store(scope, outcome))
           if (Option.isNone(stored)) {
             finish("unknown", "Could not persist the outcome")
@@ -135,13 +201,22 @@ class Conductor extends Context.Service<Conductor, ConductorShape>()("FormLab/Co
         })
 
         if (claim.kind === "owner") {
-          const outcome = yield* dispatch(claim.fingerprint).pipe(Effect.onExit(exit => {
-            ledger.release(scope)
-            return Deferred.done(claim.done, exit)
-          }))
+          const outcome = yield* dispatch(claim.fingerprint).pipe(
+            Effect.onExit((exit) => {
+              ledger.release(scope)
+              return Deferred.done(claim.done, exit)
+            }),
+          )
           return result(outcome, false)
         }
-        return result(yield* dispatch(claim.row.fingerprint), true)
+        const reconciled = yield* dispatch(claim.row.fingerprint)
+        if (reconciled.state === "succeeded")
+          return respond(200, {
+            status: "reconciled",
+            ledgerState: "succeeded",
+            crmRecord: reconciled.record,
+          })
+        return result(reconciled, true)
       })
       return { execute }
     })
@@ -152,6 +227,6 @@ export function makeConductor(sql: SqlStorage, crm: Crm, emit: Emit, tenant: str
   const runtime = ManagedRuntime.make(Layer.effect(Conductor, Conductor.make(sql, crm, emit, tenant)))
   return {
     execute: (cmd: Command): Promise<Result> =>
-      runtime.runPromise(Effect.flatMap(Conductor, service => service.execute(cmd))),
+      runtime.runPromise(Effect.flatMap(Conductor, (service) => service.execute(cmd))),
   }
 }

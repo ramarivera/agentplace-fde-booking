@@ -31,11 +31,15 @@ export function makeLedger(sql: SqlStorage) {
       initialized = true
     }
     if (fingerprint !== undefined) {
-      const inserted = sql.exec(
-        `INSERT INTO booking_ledger(scope, fingerprint, service, state)
+      const inserted = sql
+        .exec(
+          `INSERT INTO booking_ledger(scope, fingerprint, service, state)
          VALUES (?, ?, ?, 'claimed') ON CONFLICT(scope) DO NOTHING RETURNING scope`,
-        scope, fingerprint, service,
-      ).toArray()
+          scope,
+          fingerprint,
+          service,
+        )
+        .toArray()
       if (inserted.length) {
         const done = Deferred.makeUnsafe<Outcome>()
         active.set(scope, done)
@@ -43,9 +47,9 @@ export function makeLedger(sql: SqlStorage) {
       }
     }
 
-    const [row] = sql.exec<Row>(
-      "SELECT fingerprint, service, state, record FROM booking_ledger WHERE scope = ?", scope,
-    ).toArray()
+    const [row] = sql
+      .exec<Row>("SELECT fingerprint, service, state, record FROM booking_ledger WHERE scope = ?", scope)
+      .toArray()
     if (!row) return { kind: "missing" }
     if (fingerprint !== undefined && fingerprint !== row.fingerprint) return { kind: "conflict" }
     if (row.state === "claimed") {
@@ -63,15 +67,20 @@ export function makeLedger(sql: SqlStorage) {
     sql.exec(
       `UPDATE booking_ledger SET state = ?, record = ?
        WHERE scope = ? AND state IN ('claimed', 'unknown')`,
-      outcome.state, record, scope,
+      outcome.state,
+      record,
+      scope,
     )
   }
 
   return {
-    admit: Effect.fn("BookingLedger.admit")((scope: string, fingerprint: string | undefined, service: string) =>
-      Effect.try(() => admit(scope, fingerprint, service))),
+    admit: Effect.fn("BookingLedger.admit")(
+      (scope: string, fingerprint: string | undefined, service: string) =>
+        Effect.try(() => admit(scope, fingerprint, service)),
+    ),
     store: Effect.fn("BookingLedger.store")((scope: string, outcome: Outcome) =>
-      Effect.try(() => store(scope, outcome))),
+      Effect.try(() => store(scope, outcome)),
+    ),
     release(scope: string) {
       active.delete(scope)
     },

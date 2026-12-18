@@ -1,0 +1,15 @@
+{
+  "name": "formlab-local",
+  "main": "apps/gateway/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "TENANT_ID": "formlab" },
+  "assets": { "directory": "dist/web" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "BOOKING", "class_name": "Booking" },
+      { "name": "CRM", "class_name": "MockCRM" },
+    ],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Booking", "MockCRM"] }],
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@formlab/mock-crm",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "effect": "4.2.0",
+    "@formlab/domain": "workspace:*"
+  }
+}
