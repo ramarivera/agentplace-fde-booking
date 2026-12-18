@@ -1,3 +1,4 @@
+import { verifyGeometry, verifyUnlock, verifyIdle } from "./control-interactions.ts"
 import { Miniflare } from "miniflare"
 import { workers } from "./workers.ts"
 import { chromium } from "playwright"
@@ -16,9 +17,7 @@ try {
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(base)
-  await page.getByLabel("Operator token").fill("test-operator")
-  await page.getByRole("button", { name: "Unlock" }).click()
-  await page.getByText("Live", { exact: true }).waitFor()
+  await verifyUnlock(page)
   await page.getByRole("button", { name: "New booking" }).click()
   await page.getByRole("button", { name: "Send booking" }).click()
   await page.locator("tbody tr").first().waitFor()
@@ -101,13 +100,15 @@ try {
     a.map((x) => x.x),
   )
   await jobs
-  await page.waitForFunction(() => !document.querySelector("[data-beam]"))
+  await verifyIdle(page)
+  await verifyGeometry(page)
   await page.reload()
   await page.getByText("Live", { exact: true }).waitFor()
   await page.locator("tbody tr").first().click()
   await page.getByRole("button", { name: "Replay", exact: true }).click()
   await page.locator("tbody tr").first().getByText("Replayed").waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
+  await verifyGeometry(page)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.deepEqual(errors, [])
   console.log("Mission Control passed desktop, mobile, motion, and replay checks")

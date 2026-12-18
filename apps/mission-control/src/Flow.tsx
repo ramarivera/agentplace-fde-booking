@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react"
+import { useState, type ReactNode, type CSSProperties } from "react"
 import {
   Archive,
   ArrowDownWideNarrow,
@@ -36,6 +36,8 @@ function Rosette({ count, total }: { count: number; total: number }) {
 }
 
 type Props = {
+  children: ReactNode
+  allTraces: Trace[]
   services: Control["services"]
   traces: Trace[]
   connected: boolean
@@ -43,7 +45,7 @@ type Props = {
   setFilter: (filter: string) => void
 }
 
-export function Flow({ services, traces, connected, filter, setFilter }: Props) {
+export function Flow({ children, allTraces, services, traces, connected, filter, setFilter }: Props) {
   const [sort, setSort] = useState("Catalog order")
   const [hover, setHover] = useState("")
   const queues = services.map((service) => {
@@ -52,8 +54,16 @@ export function Flow({ services, traces, connected, filter, setFilter }: Props) 
     const unknown = requests.filter((t) => t.status === "unknown").length
     return { service, count: requests.length, active, unknown }
   })
-  if (sort === "Most requests") queues.sort((a, b) => b.count - a.count)
-  if (sort === "Most active") queues.sort((a, b) => b.active - a.active)
+  // Filtering should not move the clicked queue away from the pointer.
+  if (sort !== "Catalog order") {
+    const totals = new Map<string, number>()
+    for (const trace of allTraces) {
+      if (sort === "Most active" && !running(trace)) continue
+      const slug = trace.latest.service
+      totals.set(slug, (totals.get(slug) ?? 0) + 1)
+    }
+    queues.sort((a, b) => (totals.get(b.service.slug) ?? 0) - (totals.get(a.service.slug) ?? 0))
+  }
   const max = Math.max(1, ...queues.map((q) => q.count))
   const highlight = (id: string) => ({
     onMouseEnter: () => setHover(id),
@@ -73,6 +83,7 @@ export function Flow({ services, traces, connected, filter, setFilter }: Props) 
           <Workflow size={16} />
           <h2>Booking flow</h2>
         </div>
+        {children}
         <div className="legend">
           <span>
             <i className="moving" />

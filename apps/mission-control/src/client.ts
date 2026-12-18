@@ -13,6 +13,7 @@ const parseEvent = Schema.decodeUnknownSync(ActivitySchema)
 type Scenario = "submit" | "invalid" | "replay" | "conflict" | "reconcile"
 export function useControl() {
   const [token, setToken] = useState(() => sessionStorage.getItem("formlab.token") ?? "")
+  const [authorized, setAuthorized] = useState(false)
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState("")
   const [events, setEvents] = useState<readonly Activity[]>([])
@@ -20,6 +21,7 @@ export function useControl() {
   const rpc = useMemo(() => controlClient(location.origin + "/rpc", token), [token])
 
   useEffect(() => {
+    if (!token) return
     const controller = new AbortController()
     const signal = controller.signal
     let retry: number | undefined
@@ -29,6 +31,7 @@ export function useControl() {
         if (cursor === undefined) {
           const snapshot = await rpc((client) => client.Snapshot())
           if (signal.aborted) return
+          setAuthorized(true)
           setEvents(snapshot.events)
           setChaos(snapshot.chaos)
           cursor = snapshot.cursor
@@ -75,9 +78,10 @@ export function useControl() {
           signal,
         }).catch(() => undefined)
         void check?.body?.cancel()
+        if (signal.aborted) return
         if (check?.status === 401) {
+          lock()
           setError("Unauthorized")
-          setConnected(false)
           return
         }
         setError("Connection lost. Reconnecting…")
@@ -97,6 +101,15 @@ export function useControl() {
     if (value === token) return
     sessionStorage.setItem("formlab.token", value)
     setToken(value)
+    setError("")
+  }
+  const lock = () => {
+    sessionStorage.removeItem("formlab.token")
+    setToken("")
+    setAuthorized(false)
+    setEvents([])
+    setChaos(defaults)
+    setConnected(false)
     setError("")
   }
   const configure = async (patch: Partial<Chaos>) => {
@@ -127,5 +140,17 @@ export function useControl() {
       setError("Request interrupted. Check activity before resubmitting.")
     }
   }
-  return { services, connected, error, events, chaos, run, configure, unlock }
+  return {
+    services,
+    connected,
+    error,
+    events,
+    chaos,
+    run,
+    configure,
+    unlock,
+    lock,
+    authorized,
+    locked: !token,
+  }
 }

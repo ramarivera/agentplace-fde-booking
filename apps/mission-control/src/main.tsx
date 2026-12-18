@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
-import { ChevronDown, ListFilter, Plus, SlidersHorizontal, X } from "lucide-react"
+import { ChevronDown, LockKeyhole, ListFilter, Plus, SlidersHorizontal, X } from "lucide-react"
 import { useControl } from "./client"
 import { Flow } from "./Flow"
 import { Requests } from "./Requests"
@@ -17,12 +17,79 @@ import {
 import "./style.css"
 
 function App() {
-  const { services, events, connected, error, chaos, configure, run, unlock } = useControl()
+  const control = useControl()
+  if (control.locked)
+    return <TokenEntry unlock={control.unlock} rejected={control.error === "Unauthorized"} />
+  if (!control.authorized)
+    return (
+      <main className="locked">
+        <Brand />
+        <h1 role="status">{control.error || "Connecting to Mission Control…"}</h1>
+        <button className="button" onClick={control.lock}>
+          Change token
+        </button>
+      </main>
+    )
+  return <Dashboard control={control} />
+}
+
+function TokenEntry({ unlock, rejected }: { unlock: Control["unlock"]; rejected: boolean }) {
+  const field = useRef<HTMLInputElement>(null)
+  function submit() {
+    const input = field.current
+    if (!input) return
+    input.blur()
+    const value = input.value.trim()
+    input.value = ""
+    if (value) unlock(value)
+  }
+  return (
+    <main className="locked">
+      <Brand />
+      <h1>Unlock Mission Control</h1>
+      <label>
+        Operator token
+        <input
+          ref={field}
+          type="password"
+          name="operator-key-ephemeral"
+          autoComplete="off"
+          data-1p-ignore=""
+          data-lpignore="true"
+          data-bwignore="true"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              submit()
+            }
+          }}
+        />
+      </label>
+      {rejected && <p role="alert">Token rejected. Check your operator token.</p>}
+      <button type="button" className="primary" onClick={submit}>
+        Unlock
+      </button>
+    </main>
+  )
+}
+
+function Dashboard({ control }: { control: Control }) {
+  const { services, events, connected, error, chaos, configure, run, lock } = control
   const traces = useMemo(() => groupHistory(events), [events])
   const [selectedId, select] = useState("")
   const [filter, updateFilter] = useState("")
   const [status, updateStatus] = useState("")
   const [panel, open] = useState<"booking" | "chaos" | null>(null)
+  const [closing, setClosing] = useState(false)
+  const closePanel = () => {
+    if (!panel) return
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) open(null)
+    else setClosing(true)
+  }
+  const finishClose = () => {
+    open(null)
+    setClosing(false)
+  }
   const [failure, setFailure] = useState("")
   const [busy, setBusy] = useState(false)
   const stage = stages.find((s) => s.id === filter)
@@ -47,7 +114,7 @@ function App() {
   const perform = async (task: () => Promise<void>) => {
     setFailure("")
     setBusy(true)
-    open(null)
+    closePanel()
     try {
       await task()
     } catch (err) {
@@ -64,26 +131,6 @@ function App() {
   const act = (action: Action, trace: Trace) => send(action, trace.latest.service, trace.latest.key)
   const faults = Object.values(chaos).filter(Boolean).length
 
-  if (/unauthorized|401/i.test(error))
-    return (
-      <main className="locked">
-        <Brand />
-        <h1>Unlock Mission Control</h1>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            unlock(String(new FormData(e.currentTarget).get("token")).trim())
-          }}
-        >
-          <label>
-            Operator token
-            <input name="token" autoComplete="current-password" type="password" required />
-          </label>
-          <button className="primary">Unlock</button>
-        </form>
-      </main>
-    )
-
   return (
     <>
       <header>
@@ -95,6 +142,15 @@ function App() {
             <i />
             {connected ? "Live" : "Disconnected"}
           </span>
+          <button
+            className="button lock"
+            type="button"
+            aria-label="Lock Mission Control"
+            title="Lock Mission Control"
+            onClick={lock}
+          >
+            <LockKeyhole size={14} />
+          </button>
           <button className="button" onClick={() => open("chaos")}>
             <SlidersHorizontal size={14} />
             Chaos{faults > 0 && <span className="faults">{faults}</span>}
@@ -150,29 +206,29 @@ function App() {
             </select>
           </label>
         </div>
-        {(filterName || selected) && (
-          <div className="picks">
-            {filterName && (
-              <button onClick={() => changeFilter("")}>
-                {filterName}
-                <X size={13} />
-              </button>
-            )}
-            {selected && (
-              <button onClick={() => select("")}>
-                Trace {selected.id.slice(0, 12)}
-                <X size={13} />
-              </button>
-            )}
-          </div>
-        )}
         <Flow
           services={services}
           traces={selected ? [selected] : rows}
           connected={connected}
           filter={filter}
           setFilter={changeFilter}
-        />
+          allTraces={traces}
+        >
+          <div className="picks">
+            {filterName && (
+              <button onClick={() => changeFilter("")}>
+                <span>{filterName}</span>
+                <X size={13} />
+              </button>
+            )}
+            {selected && (
+              <button onClick={() => select("")}>
+                <span>Trace {selected.id.slice(0, 12)}</span>
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        </Flow>
         <Requests
           traces={rows}
           services={services}
@@ -183,8 +239,12 @@ function App() {
         />
       </main>
       {panel === "booking" && (
-        <Modal title="New booking" close={() => open(null)}>
+        <Modal title="New booking" closing={closing} close={closePanel} finish={finishClose}>
           <form
+            autoComplete="off"
+            data-1p-ignore=""
+            data-lpignore="true"
+            data-bwignore="true"
             onSubmit={(e) => {
               e.preventDefault()
               const data = new FormData(e.currentTarget)
@@ -214,7 +274,7 @@ function App() {
         </Modal>
       )}
       {panel === "chaos" && (
-        <Modal title="Chaos controls" close={() => open(null)}>
+        <Modal title="Chaos controls" closing={closing} close={closePanel} finish={finishClose}>
           <Chaos chaos={chaos} busy={busy} apply={(data) => void perform(() => configure(data))} />
         </Modal>
       )}
@@ -234,6 +294,10 @@ function Chaos({
   const [settings, change] = useState(chaos)
   return (
     <form
+      autoComplete="off"
+      data-1p-ignore=""
+      data-lpignore="true"
+      data-bwignore="true"
       onSubmit={(e) => {
         e.preventDefault()
         apply(settings)
@@ -312,20 +376,41 @@ function Brand() {
   )
 }
 
-function Modal({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+function Modal({
+  title,
+  children,
+  closing,
+  close,
+  finish,
+}: {
+  title: string
+  children: ReactNode
+  closing: boolean
+  close: () => void
+  finish: () => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
   return (
     <dialog
       aria-label={title}
-      ref={(node) => {
-        dialog.current = node
-        if (node && !node.open) node.showModal()
+      ref={dialog}
+      data-closing={closing}
+      onCancel={(event) => {
+        event.preventDefault()
+        close()
       }}
-      onClose={close}
+      onAnimationEnd={(event) => {
+        if (event.animationName === "dialog-out") finish()
+      }}
     >
       <div className="inspector-title">
         <h2>{title}</h2>
-        <button aria-label="Close dialog" onClick={() => dialog.current?.close()}>
+        <button aria-label="Close dialog" onClick={close}>
           <X size={17} />
         </button>
       </div>

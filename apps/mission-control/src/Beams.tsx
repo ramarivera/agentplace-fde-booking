@@ -82,12 +82,26 @@ export function Beams({ services, traces, focus, live }: Props) {
       // even when nothing is in flight right now.
       const flowing = recent && !(waiting && !active)
       const dim = focus && focus !== service.slug && focus !== id
-      const opacity = dim ? 0.065 : active || waiting || focus ? 1 : 0.35
+      const opacity = dim ? 0.065 : 1
+      const ribbon = waiting && !active ? 0 : active || focus ? 1 : 0.35
       const y0 = ((i + 0.5) * height) / services.length
       const y1 = ((j + 0.5) * height) / stages.length
       const key = service.slug + "/" + id
       const path = (k: number) => strand(0, y0, width, y1, k)
-      return { key, y0, y1, path, color, recent, active, flowing, waiting, opacity, phase: phases[(i + j) % 3] }
+      return {
+        key,
+        y0,
+        y1,
+        path,
+        color,
+        recent,
+        active,
+        flowing,
+        waiting,
+        opacity,
+        ribbon,
+        phase: phases[(i + j) % 3],
+      }
     })
   })
   // Keep active ribbons above the faded routes at shared ports.
@@ -100,9 +114,9 @@ export function Beams({ services, traces, focus, live }: Props) {
   return (
     <svg className="beams" ref={svg} aria-hidden="true">
       {width > 0 &&
-        routes.map(({ key, color, recent, active, flowing, waiting, opacity, path, phase }) => (
+        routes.map(({ key, color, recent, active, flowing, waiting, opacity, ribbon, path, phase }) => (
           <g key={key} data-beam={active ? key : undefined} style={{ opacity: recent ? opacity : 0 }}>
-            <g fill="none" stroke={color} style={{ opacity: waiting && !active ? 0 : 1 }}>
+            <g fill="none" stroke={color} style={{ opacity: ribbon }}>
               {strands.map((k) => (
                 <path
                   key={k}
@@ -125,6 +139,7 @@ export function Beams({ services, traces, focus, live }: Props) {
             )}
             <circle
               className="particle"
+              paintOrder="stroke"
               data-particle={flowing ? key : undefined}
               data-phase={phase}
               style={{ opacity: active ? 1 : flowing ? 0.85 : 0 }}
