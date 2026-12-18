@@ -78,26 +78,29 @@ export function Beams({ services, traces, focus, live }: Props) {
       const here = matches.filter((t) => destination(t.latest) === id)
       const waiting = here.some((t) => t.status === "unknown" || t.status === "retry")
       const active = live && here.some((t) => running(t) && t.status !== "retry")
+      // Keep a traveler gliding on every connected route that has carried traffic,
+      // even when nothing is in flight right now.
+      const flowing = recent && !(waiting && !active)
       const dim = focus && focus !== service.slug && focus !== id
       const opacity = dim ? 0.065 : active || waiting || focus ? 1 : 0.35
       const y0 = ((i + 0.5) * height) / services.length
       const y1 = ((j + 0.5) * height) / stages.length
       const key = service.slug + "/" + id
       const path = (k: number) => strand(0, y0, width, y1, k)
-      return { key, y0, y1, path, color, recent, active, waiting, opacity, phase: phases[(i + j) % 3] }
+      return { key, y0, y1, path, color, recent, active, flowing, waiting, opacity, phase: phases[(i + j) % 3] }
     })
   })
   // Keep active ribbons above the faded routes at shared ports.
   routes.sort((a, b) => Number(a.active) - Number(b.active))
   const signature = routes
-    .filter((r) => r.active)
+    .filter((r) => r.flowing)
     .map((r) => r.key + r.y0)
     .join()
   useLayoutEffect(() => animateTravelers(svg.current), [signature, width, height])
   return (
     <svg className="beams" ref={svg} aria-hidden="true">
       {width > 0 &&
-        routes.map(({ key, color, recent, active, waiting, opacity, path, phase }) => (
+        routes.map(({ key, color, recent, active, flowing, waiting, opacity, path, phase }) => (
           <g key={key} data-beam={active ? key : undefined} style={{ opacity: recent ? opacity : 0 }}>
             <g fill="none" stroke={color} style={{ opacity: waiting && !active ? 0 : 1 }}>
               {strands.map((k) => (
@@ -122,9 +125,9 @@ export function Beams({ services, traces, focus, live }: Props) {
             )}
             <circle
               className="particle"
-              data-particle={active ? key : undefined}
+              data-particle={flowing ? key : undefined}
               data-phase={phase}
-              style={{ opacity: active ? 1 : 0 }}
+              style={{ opacity: active ? 1 : flowing ? 0.85 : 0 }}
               r={2.4}
               fill={`color-mix(in srgb, ${color} 74%, black)`}
               stroke="white"
