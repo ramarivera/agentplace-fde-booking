@@ -9,6 +9,6 @@ export function controlClient(url: string, token: string) {
       HttpClient.mapRequest(client, HttpClientRequest.setHeader("Authorization", "Bearer " + token)),
   }).pipe(Layer.provide(Layer.merge(FetchHttpClient.layer, RpcSerialization.layerJson)))
   const make = RpcClient.make(Control)
-  return <T>(use: (client: Effect.Success<typeof make>) => Effect.Effect<T, unknown>) =>
+  return <T, E>(use: (client: Effect.Success<typeof make>) => Effect.Effect<T, E>) =>
     Effect.runPromise(make.pipe(Effect.flatMap(use), Effect.provide(protocol), Effect.scoped))
 }

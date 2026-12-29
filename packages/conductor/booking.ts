@@ -1,4 +1,4 @@
-import { Effect, Option, Result, Schema, SchemaIssue } from "effect"
+import { Clock, Effect, Option, Result, Schema, SchemaIssue } from "effect"
 import { BookingSchema, services, type Attempt, type Booking } from "../domain/index.ts"
 
 export const capabilities = {
@@ -91,7 +91,7 @@ export const requestCrm = Effect.fn("Booking.requestCrm")(function* (
 ): Effect.fn.Return<Outcome> {
   const path = booking ? capabilities.submit.binding : capabilities.reconcile.binding
   for (let attempt = 0; ; attempt++) {
-    const sent = Date.now()
+    const sent = yield* Clock.currentTimeMillis
     const call = { number: offset + attempt + 1, sentAt: sent }
     onSend(call)
     const response = yield* Effect.tryPromise(() => crm(path, booking ? { scope, booking } : { scope })).pipe(
@@ -102,7 +102,8 @@ export const requestCrm = Effect.fn("Booking.requestCrm")(function* (
       return { state: "unknown" }
     }
     const res = response.value
-    const measured = { ...call, httpStatus: res.status, latencyMs: Date.now() - sent }
+    const received = yield* Clock.currentTimeMillis
+    const measured = { ...call, httpStatus: res.status, latencyMs: received - sent }
     if (!res.ok) {
       // Only a definitive rejection can authorize another write. A lookup never writes.
       if (!booking || res.status !== 503 || res.headers.get("x-not-accepted") !== "true") {
