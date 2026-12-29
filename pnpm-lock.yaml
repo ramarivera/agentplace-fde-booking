@@ -21,12 +21,12 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20261110.1
         version: 5.20261110.1
-      '@effect/language-service':
-        specifier: 0.87.5
-        version: 0.87.5
       '@effect/platform-node':
         specifier: 4.2.0
         version: 4.2.0(effect@4.2.0)(redis@6.4.0)
+      '@effect/tsgo':
+        specifier: 0.81.1
+        version: 0.81.1
       '@tailwindcss/vite':
         specifier: 4.3.5
         version: 4.3.5(vite@8.4.4(@types/node@24.13.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -372,10 +372,6 @@ packages:
     peerDependencies:
       effect: ~4.1.7
 
-  '@effect/language-service@0.87.5':
-    resolution: {integrity: sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w==}
-    hasBin: true
-
   '@effect/platform-node-shared@4.2.0':
     resolution: {integrity: sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==}
     engines: {node: '>=22.19.0'}
@@ -393,6 +389,45 @@ packages:
     resolution: {integrity: sha512-zZY9r3Maefehz3ZmauZNrczJyXpHO+hp4/lqhKw5nvEZ3DG0aelVuoFV0vCUna2+DfeKCR1LUWKfbcYqYd3bnw==}
     peerDependencies:
       effect: ^4.2.1
+
+  '@effect/tsgo-darwin-arm64@0.81.1':
+    resolution: {integrity: sha512-3//AmvDIvOy7wTF3/j2b7X+yTKbynkiZ/FT0CJ+YMtqRFbKtTzg0/y+yEeoy7xiho57+3j/U6ILJUCmf7wd/gw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@effect/tsgo-darwin-x64@0.81.1':
+    resolution: {integrity: sha512-gaUgw+QcK51ZgeWiOPLzC+sgLgPA7JK1nX6GKEE60nSJnAsgcxv8DZT/CIj+dyRY6djPHsJLwdAxv18IFEHBDg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@effect/tsgo-linux-arm64@0.81.1':
+    resolution: {integrity: sha512-mpJSmfJpQfm/NUCSdEtAbQLi0+lxeMQNDzvt+U9UY99LXHBR++ABmTh80/RiSgnSlXLiGq4I9znbmAMiS+OpIQ==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@effect/tsgo-linux-arm@0.81.1':
+    resolution: {integrity: sha512-S8ZUd5RnsghA9RJRTr8Po5+Vk9lea5oCnlCDLMiOCBt8QqOhbQU0tL67oOxT9q/DQQdi66cq93Sa3H1S5iza7Q==}
+    cpu: [arm]
+    os: [linux]
+
+  '@effect/tsgo-linux-x64@0.81.1':
+    resolution: {integrity: sha512-q0ofrSRf4rV/fux5/lR6gCboCFXyrfjb8nRmfMdHgzNCONNcobQRxaP0qnK4kdrgWloEl629Emvdit5PJ8InMg==}
+    cpu: [x64]
+    os: [linux]
+
+  '@effect/tsgo-win32-arm64@0.81.1':
+    resolution: {integrity: sha512-jmka19dbc+yZacg4CobxPdGpMCDM2HnQc8frNzj2d61iwgxmBhdOafWz0May802oczJNxPrd/rTLd+R4EuXlJw==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@effect/tsgo-win32-x64@0.81.1':
+    resolution: {integrity: sha512-Ttgzox9elR5fPttgegrxMvXCnjlEWWAL2L0dapfaLwFfVSwNHlC6/Ma5fVyFbXrjKsAl94O3JJRMgv9GMm7qhg==}
+    cpu: [x64]
+    os: [win32]
+
+  '@effect/tsgo@0.81.1':
+    resolution: {integrity: sha512-liAZwhn4FL0bZhk1okjYGDxD37Wl1iZwdH+z/7F1PMwqOTW+CkRP1My5/5sDs5OwNLYJa2oSPemOQJSxVIgH4Q==}
+    hasBin: true
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -2138,8 +2173,6 @@ snapshots:
       '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
       effect: 4.2.0
 
-  '@effect/language-service@0.87.5': {}
-
   '@effect/platform-node-shared@4.2.0(effect@4.2.0)':
     dependencies:
       '@types/ws': 8.18.2
@@ -2163,6 +2196,37 @@ snapshots:
     dependencies:
       '@cloudflare/workers-types': 5.20261216.1
       effect: 4.2.0
+
+  '@effect/tsgo-darwin-arm64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-darwin-x64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-linux-arm64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-linux-arm@0.81.1':
+    optional: true
+
+  '@effect/tsgo-linux-x64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-win32-arm64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-win32-x64@0.81.1':
+    optional: true
+
+  '@effect/tsgo@0.81.1':
+    optionalDependencies:
+      '@effect/tsgo-darwin-arm64': 0.81.1
+      '@effect/tsgo-darwin-x64': 0.81.1
+      '@effect/tsgo-linux-arm': 0.81.1
+      '@effect/tsgo-linux-arm64': 0.81.1
+      '@effect/tsgo-linux-x64': 0.81.1
+      '@effect/tsgo-win32-arm64': 0.81.1
+      '@effect/tsgo-win32-x64': 0.81.1
 
   '@emnapi/runtime@1.11.3':
     dependencies:

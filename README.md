@@ -102,7 +102,7 @@ pnpm exec playwright install chromium
 pnpm test:browser
 ```
 
-`pnpm typecheck` also runs the Effect language service rules. Each rule in `tsconfig.json` is either an error or off with a reason, so a violation fails the command.
+`pnpm typecheck` also runs the Effect rules through `effect-tsgo`. Each rule in `tsconfig.json` is either an error or off with a reason, so a violation fails the command.
 
 The browser suite runs both built Workers, their service binding, and the dashboard inside Miniflare. Set `CHROME` to an existing Chromium binary to skip the Playwright download. Set `SCREENSHOT` to an absolute PNG path to capture a screenshot during live dispatch.
 

@@ -4,9 +4,9 @@ import { ActivitySchema, ChaosSchema, PatchSchema, ResultSchema } from "../domai
 export const Snapshot = Schema.Struct({
   events: Schema.Array(ActivitySchema),
   chaos: ChaosSchema,
-  attempts: Schema.Number,
-  records: Schema.Number,
-  cursor: Schema.Number,
+  attempts: Schema.Finite,
+  records: Schema.Finite,
+  cursor: Schema.Finite,
 })
 export const Control = RpcGroup.make(
   Rpc.make("Submit", { payload: { key: Schema.String, body: Schema.Unknown }, success: ResultSchema }),
