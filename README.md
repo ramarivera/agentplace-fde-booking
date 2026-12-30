@@ -102,6 +102,8 @@ pnpm exec playwright install chromium
 pnpm test:browser
 ```
 
+`pnpm typecheck` also runs the Effect rules through `effect-tsgo`. Each rule in `tsconfig.json` is either an error or off with a reason, so a violation fails the command.
+
 The browser suite runs both built Workers, their service binding, and the dashboard inside Miniflare. Set `CHROME` to an existing Chromium binary to skip the Playwright download. Set `SCREENSHOT` to an absolute PNG path to capture a screenshot during live dispatch.
 
 `pnpm build` runs Vite and a Wrangler dry run for each Worker. Deployment uses Alchemy v2 (`infra/alchemy.run.ts`) with secrets encrypted in `fnox.toml` via an age key stored outside Git. The encrypted values in this repository require my private age key. For your own deployment, use the environment variables below:

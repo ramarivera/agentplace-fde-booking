@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite build && wrangler dev -c wrangler.jsonc -c wrangler.crm.jsonc",
     "build": "vite build && wrangler deploy --dry-run -c wrangler.crm.jsonc --outdir dist/crm && wrangler deploy --dry-run -c wrangler.jsonc --outdir dist/worker",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && effect-tsgo tsc --noEmit",
     "test": "vitest run",
     "alchemy:plan": "alchemy plan infra/alchemy.run.ts",
     "alchemy:deploy": "alchemy deploy infra/alchemy.run.ts",
@@ -21,6 +21,7 @@
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@cloudflare/workers-types": "5.20261110.1",
     "@effect/platform-node": "4.2.0",
+    "@effect/tsgo": "0.81.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.13.5",
     "@vitejs/plugin-react": "6.3.1",
